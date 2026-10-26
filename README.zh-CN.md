@@ -1,0 +1,83 @@
+# AxiomDAM
+
+[English](README.md) | 简体中文
+
+一款可自行托管的创作者素材库。原始文件保存在官方 Perkeep 内容寻址存储中；标题、标签、自定义字段、素材集、版本和分享信息保存在 Postgres 中。
+
+## 0.1 版本功能
+
+- 流式上传、SHA-256 内容去重，以及 Perkeep 分块存储。
+- 自适应网格和列表视图、收藏、素材集、标签、自定义字段和批量操作。
+- 支持搜索标题、文件名、描述和标签，并可按文件类型、标签、素材集和日期筛选。
+- 为 JPEG、PNG、GIF 和 WebP 自动校正 EXIF 方向并生成缩略图；可播放浏览器支持的视频和音频格式。
+- 不可变的版本历史、支持 HTTP Range 的原件下载，以及版本恢复。
+- 可设置过期时间、随时撤销，并固定到特定版本和标题的分享链接。
+- 可恢复的回收站；素材移入回收站时，会永久撤销已有分享链接。
+- 私有所有者登录、HttpOnly 会话、CSRF 防护、上传大小限制、请求限流和元数据导出。
+
+本产品定位为**单所有者、单实例**部署，不包含协作、任意文件夹监听、AI 分析、云盘导入、Adobe 插件、S3 存储或图数据库。应用直接嵌入 Perkeep 官方存储库，无需单独运行 Perkeep 服务。Postgres 是素材元数据和搜索的权威数据源。不支持预览的格式仍可作为原件保存和下载，不会伪造预览。
+
+## 快速开始
+
+需要 Docker Compose v2 和 GNU Make。容器工作流会在 Docker 中构建前后端镜像，无需在主机上安装 Node.js。
+
+```sh
+make docker-images
+make init
+docker compose up -d --wait
+```
+
+`make init` 会先构建镜像，再以当前宿主机用户运行初始化程序，创建权限受限且归当前用户所有的 `.env`。如只需打包镜像，可运行 `make docker-images VERSION=0.1.0`。
+
+打开 `http://localhost:8080`。登录密钥保存在生成的 `.env` 文件中的 `AXIOMDAM_TOKEN` 字段内。该文件权限为 `0600`，已从 Git 和 Docker 构建上下文中排除，`init` 不会覆盖已有配置。请勿公开此文件。若需更换端口，应在初始化前运行 `./bin/axiomdam init --port 8188`。
+
+使用下载的发布版程序时，运行 `./axiomdam init`，然后执行 `docker compose up -d db --wait`，最后运行 `./axiomdam serve`。前端已经嵌入程序，无需安装 Node.js。请将生成的 `.env` 保留在工作目录中，或者通过环境变量提供配置。
+
+## 开发与测试
+
+```sh
+docker compose up -d db --wait
+./bin/axiomdam serve
+```
+
+Go 服务会提供生产版前端。开发前端时，Vite 可以将请求代理到 Go 服务，但出于安全考虑，浏览器写入操作要求请求来源与配置的站点地址一致。完整验证登录和写入流程时，请使用生产构建，并通过已配置的公开地址访问。
+
+```sh
+make test
+AXIOMDAM_TEST_DATABASE_URL='postgres://axiomdam:YOUR_PASSWORD@localhost:54328/axiomdam?sslmode=disable' make test-integration
+npm --prefix web exec playwright install chromium
+npm --prefix web run test:e2e
+make check
+node scripts/backup-drill.mjs
+```
+
+Postgres 集成测试会创建独立的临时 schema，因此需要创建 schema 的权限。测试不会清空或截断现有素材库。浏览器测试会连接已配置运行的应用，导入带唯一名称的测试素材，并在结束时将测试素材移入回收站。若需要完全隔离的数据环境，请使用专用测试数据库。备份、恢复、HTTPS 部署和升级说明见[运维文档](docs/OPERATIONS.md)；HTTP 接口说明见 [API 文档](docs/API.md)。
+
+运行浏览器验收测试前，先执行 `make dev-up`。测试浏览器会连接同源 Nginx 前端，再由它代理 `/api` 请求。原生后端开发仍可通过 `docker compose up -d db --wait` 和 `./bin/axiomdam serve` 使用内嵌前端。
+
+可选的恢复演练需要本机 Compose 环境，并会短暂停止应用写入。演练会创建临时隔离项目，检查恢复后的元数据、关联关系、分享状态和原件 SHA-256，然后只删除演练自身创建的容器和数据卷。演练素材会保留在原素材库的回收站中。
+
+## 配置
+
+| 变量 | 默认值或要求 |
+| --- | --- |
+| `AXIOMDAM_TOKEN` | 必填；至少 32 个字符。`init` 会生成含 256 位随机数据的密钥。 |
+| `DATABASE_URL` | 原生运行模式必填；Compose 模式使用其私有 Postgres 服务。 |
+| `AXIOMDAM_PUBLIC_URL` | 默认 `http://localhost:8080`；非本机地址必须使用 HTTPS。 |
+| `AXIOMDAM_ADDR` | 默认 `127.0.0.1:8080`；Compose 容器内绑定到 `0.0.0.0:8080`。 |
+| `AXIOMDAM_DATA_DIR` | 默认 `./data`；Compose 模式使用持久化的 `/data` 数据卷。 |
+| `AXIOMDAM_MAX_UPLOAD_MB` | 默认 `512`；可配置为 1 到 2048。 |
+| `AXIOMDAM_PORT` | Compose 宿主机端口，默认 `8080`，仅绑定本机回环地址。 |
+| `POSTGRES_PORT` | Compose 本地 Postgres 端口，默认 `54328`，仅绑定本机回环地址。 |
+| `AXIOMDAM_VERSION` | Compose 镜像标签，默认 `0.1.0`。 |
+| `AXIOMDAM_BACKEND_IMAGE` | 后端镜像名称，默认 `axiomdam-api`。 |
+| `AXIOMDAM_FRONTEND_IMAGE` | 前端镜像名称，默认 `axiomdam-web`。 |
+| `AXIOMDAM_TRUST_PROXY_HEADERS` | 默认 `false`；Compose 仅为内部 Nginx 到 API 的代理链路启用。 |
+
+运行 `make docker-images` 会构建具有相同版本号的前后端镜像。Compose 直接运行这些镜像，不会隐式构建；`make dev-up` 会先构建镜像，再启动所有服务。只有 Nginx 前端和 Postgres 端口绑定到宿主机回环地址；API 仅能在 Compose 容器网络内访问。环境变量的优先级高于 `.env`。服务启动时会在事务中执行数据库迁移，并使用 advisory lock 避免并发迁移冲突。登录会话有效期为 12 小时，服务重启后会失效。请确保同一数据卷只运行一个应用实例。
+
+## 发布
+
+CI 会验证带 Postgres 的 Go 测试、前端生产构建、浏览器工作流和依赖漏洞。推送 `v*` 格式的标签会构建 Linux/macOS 二进制、校验和、第三方许可文件，并分别发布 `axiomdam-api` 和 `axiomdam-web` OCI 镜像到 GitHub Container Registry。发布需要你自己的 Git 仓库和 GitHub Actions 权限；本地开发不会自动向外部发布。
+
+本项目使用 MIT 许可证。第三方组件仍适用各自的许可证，详见[第三方许可说明](THIRD_PARTY_NOTICES.md)。

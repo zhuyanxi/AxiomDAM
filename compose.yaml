@@ -1,0 +1,90 @@
+name: axiomdam
+
+services:
+  app:
+    image: ${AXIOMDAM_BACKEND_IMAGE:-axiomdam-api}:${AXIOMDAM_VERSION:-0.1.0}
+    pull_policy: missing
+    restart: unless-stopped
+    expose:
+      - "8080"
+    environment:
+      DATABASE_URL: postgres://axiomdam:${POSTGRES_PASSWORD:?Run axiomdam init first}@db:5432/axiomdam?sslmode=disable
+      AXIOMDAM_TOKEN: ${AXIOMDAM_TOKEN:?Run axiomdam init first}
+      AXIOMDAM_PUBLIC_URL: ${AXIOMDAM_PUBLIC_URL:-http://localhost:8080}
+      AXIOMDAM_MAX_UPLOAD_MB: ${AXIOMDAM_MAX_UPLOAD_MB:-512}
+      AXIOMDAM_ADDR: 0.0.0.0:8080
+      AXIOMDAM_DATA_DIR: /data
+      AXIOMDAM_TRUST_PROXY_HEADERS: "true"
+    volumes:
+      - blobs:/data
+    depends_on:
+      db:
+        condition: service_healthy
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 256
+    mem_limit: 1g
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  web:
+    image: ${AXIOMDAM_FRONTEND_IMAGE:-axiomdam-web}:${AXIOMDAM_VERSION:-0.1.0}
+    pull_policy: missing
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${AXIOMDAM_PORT:-8080}:8080"
+    depends_on:
+      app:
+        condition: service_healthy
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=32m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 128
+    mem_limit: 256m
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  db:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: axiomdam
+      POSTGRES_DB: axiomdam
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run axiomdam init first}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-54328}:5432"
+    volumes:
+      - postgres:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U axiomdam -d axiomdam"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    security_opt:
+      - no-new-privileges:true
+    shm_size: 128mb
+    mem_limit: 512m
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  blobs:
+  postgres:

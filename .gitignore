@@ -1,0 +1,17 @@
+plan.md
+.env
+.env.*
+!.env.example
+data/
+bin/
+backup/
+backups/
+*.dump
+*.tsbuildinfo
+web/node_modules/
+web/dist/
+web/test-results/
+web/playwright-report/
+coverage.out
+.DS_Store
+*.log

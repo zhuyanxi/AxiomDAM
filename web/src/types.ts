@@ -1,0 +1,102 @@
+export type Kind = 'image' | 'video' | 'audio' | 'document' | 'design' | 'archive' | 'other';
+
+export interface Version {
+  id: string;
+  number: number;
+  blob_ref: string;
+  sha256: string;
+  filename: string;
+  mime_type: string;
+  kind: Kind;
+  size: number;
+  has_thumbnail: boolean;
+  width: number;
+  height: number;
+  created_at: string;
+}
+
+export interface Collection {
+  id: string;
+  name: string;
+  count: number;
+}
+
+export interface Asset {
+  id: string;
+  title: string;
+  description: string;
+  tags: string[];
+  fields: Record<string, string>;
+  favorite: boolean;
+  current_version: Version;
+  collections: Collection[];
+  created_at: string;
+  updated_at: string;
+  deleted_at: string | null;
+}
+
+export interface Metadata {
+  title: string;
+  description: string;
+  tags: string[];
+  fields: Record<string, string>;
+  favorite: boolean;
+}
+
+export interface Library {
+  asset_count: number;
+  version_count: number;
+  favorite_count: number;
+  trash_count: number;
+  shared_count: number;
+  original_bytes: number;
+  kinds: Partial<Record<Kind, number>>;
+  tags: { name: string; count: number }[];
+  collections: Collection[];
+}
+
+export interface AssetPage {
+  items: Asset[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export interface Share {
+  id: string;
+  version_id: string;
+  version_number: number;
+  created_at: string;
+  expires_at: string;
+  revoked_at: string | null;
+}
+
+export interface PublicShare {
+  title: string;
+  version: Version;
+  expires_at: string;
+}
+
+export interface Session {
+  authenticated: boolean;
+  max_upload_bytes: number;
+  version: string;
+}
+
+export interface UploadResult {
+  asset: Asset;
+  duplicate: boolean;
+}
+
+export type Section = 'all' | 'favorites' | 'shared' | 'trash';
+
+export interface Filters {
+  section: Section;
+  query: string;
+  kind: string;
+  tag: string;
+  collection: string;
+  sort: string;
+  after: string;
+  before: string;
+}

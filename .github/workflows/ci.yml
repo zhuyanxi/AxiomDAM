@@ -1,0 +1,82 @@
+name: Verify
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: axiomdam
+          POSTGRES_DB: axiomdam
+          POSTGRES_PASSWORD: ci-database-not-for-production
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U axiomdam -d axiomdam"
+          --health-interval 3s --health-timeout 3s --health-retries 20
+    env:
+      DATABASE_URL: postgres://axiomdam:ci-database-not-for-production@localhost:5432/axiomdam?sslmode=disable
+      AXIOMDAM_TEST_DATABASE_URL: postgres://axiomdam:ci-database-not-for-production@localhost:5432/axiomdam?sslmode=disable
+      AXIOMDAM_TOKEN: ci-browser-access-key-not-for-production-use
+      POSTGRES_PASSWORD: ci-database-not-for-production
+      AXIOMDAM_PUBLIC_URL: http://localhost:8188
+      AXIOMDAM_ADDR: 127.0.0.1:8188
+      AXIOMDAM_DATA_DIR: ./data
+      AXIOMDAM_PORT: 8188
+      POSTGRES_PORT: 54328
+      AXIOMDAM_VERSION: 0.1.0
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: true
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Frontend build and unit tests
+        run: |
+          npm --prefix web ci
+          npm --prefix web run build
+          npm --prefix web test
+      - name: Backend tests and static checks
+        run: |
+          go test -race ./internal/blobstore ./internal/catalog ./internal/config ./internal/httpapi ./internal/media ./cmd/axiomdam
+          make check
+      - name: Dependency security checks
+        run: |
+          npm --prefix web audit --registry=https://registry.npmjs.org --audit-level=moderate
+          go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./cmd/axiomdam
+      - name: Build Docker images
+        run: make docker-images
+      - name: Install browser
+        run: npm --prefix web exec -- playwright install --with-deps chromium
+      - name: Browser acceptance tests
+        shell: bash
+        run: |
+          docker compose up -d --wait
+          trap 'docker compose down --volumes --remove-orphans' EXIT
+          curl --retry 10 --retry-connrefused --retry-delay 1 --fail http://localhost:8188/readyz
+          npm --prefix web run test:e2e
+      - name: Test artifacts
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-failures
+          path: |
+            web/test-results
+            web/playwright-report
+          retention-days: 7

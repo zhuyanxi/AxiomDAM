@@ -1,0 +1,147 @@
+package catalog
+
+import (
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+	"unicode/utf8"
+)
+
+var (
+	ErrNotFound      = errors.New("not found")
+	ErrConflict      = errors.New("conflicting resource")
+	ErrContentExists = errors.New("content already belongs to another asset")
+)
+
+type Asset struct {
+	ID             string            `json:"id"`
+	Title          string            `json:"title"`
+	Description    string            `json:"description"`
+	Tags           []string          `json:"tags"`
+	Fields         map[string]string `json:"fields"`
+	Favorite       bool              `json:"favorite"`
+	CurrentVersion Version           `json:"current_version"`
+	Collections    []Collection      `json:"collections"`
+	CreatedAt      time.Time         `json:"created_at"`
+	UpdatedAt      time.Time         `json:"updated_at"`
+	DeletedAt      *time.Time        `json:"deleted_at"`
+}
+
+type Version struct {
+	ID           string    `json:"id"`
+	Number       int       `json:"number"`
+	BlobRef      string    `json:"blob_ref"`
+	SHA256       string    `json:"sha256"`
+	Filename     string    `json:"filename"`
+	MIMEType     string    `json:"mime_type"`
+	Kind         string    `json:"kind"`
+	Size         int64     `json:"size"`
+	ThumbnailRef string    `json:"-"`
+	HasThumbnail bool      `json:"has_thumbnail"`
+	Width        int       `json:"width"`
+	Height       int       `json:"height"`
+	CreatedAt    time.Time `json:"created_at"`
+}
+
+type Collection struct {
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	Count int    `json:"count"`
+}
+
+type Share struct {
+	ID            string     `json:"id"`
+	VersionID     string     `json:"version_id"`
+	VersionNumber int        `json:"version_number"`
+	CreatedAt     time.Time  `json:"created_at"`
+	ExpiresAt     time.Time  `json:"expires_at"`
+	RevokedAt     *time.Time `json:"revoked_at"`
+}
+
+type PublicShare struct {
+	Title     string    `json:"title"`
+	Version   Version   `json:"version"`
+	ExpiresAt time.Time `json:"expires_at"`
+}
+
+type IngestInput struct {
+	BlobRef      string
+	SHA256       string
+	Size         int64
+	Filename     string
+	MIMEType     string
+	Kind         string
+	ThumbnailRef string
+	Width        int
+	Height       int
+	VersionOf    string
+	CollectionID string
+}
+
+type Metadata struct {
+	Title       string            `json:"title"`
+	Description string            `json:"description"`
+	Tags        []string          `json:"tags"`
+	Fields      map[string]string `json:"fields"`
+	Favorite    bool              `json:"favorite"`
+}
+
+func (metadata *Metadata) Validate() error {
+	metadata.Title = strings.TrimSpace(metadata.Title)
+	if length := utf8.RuneCountInString(metadata.Title); length < 1 || length > 240 {
+		return errors.New("title must contain 1 to 240 characters")
+	}
+	if utf8.RuneCountInString(metadata.Description) > 10000 {
+		return errors.New("description exceeds 10000 characters")
+	}
+	if len(metadata.Tags) > 30 {
+		return errors.New("at most 30 tags are allowed")
+	}
+	tags := make([]string, 0, len(metadata.Tags))
+	for _, tag := range metadata.Tags {
+		tag = strings.TrimSpace(tag)
+		if length := utf8.RuneCountInString(tag); length < 1 || length > 64 {
+			return errors.New("tags must contain 1 to 64 characters")
+		}
+		if !slices.Contains(tags, tag) {
+			tags = append(tags, tag)
+		}
+	}
+	metadata.Tags = tags
+	if metadata.Fields == nil {
+		metadata.Fields = map[string]string{}
+	}
+	if len(metadata.Fields) > 30 {
+		return errors.New("at most 30 custom fields are allowed")
+	}
+	for key, value := range metadata.Fields {
+		if strings.TrimSpace(key) == "" || utf8.RuneCountInString(key) > 64 || utf8.RuneCountInString(value) > 1000 {
+			return fmt.Errorf("invalid custom field %q", key)
+		}
+	}
+	return nil
+}
+
+type Filter struct {
+	Query      string
+	Tag        string
+	Kind       string
+	Collection string
+	Favorite   bool
+	Trash      bool
+	Shared     bool
+	After      *time.Time
+	Before     *time.Time
+	Sort       string
+	Limit      int
+	Offset     int
+}
+
+type Page struct {
+	Items  []Asset `json:"items"`
+	Total  int     `json:"total"`
+	Limit  int     `json:"limit"`
+	Offset int     `json:"offset"`
+}
