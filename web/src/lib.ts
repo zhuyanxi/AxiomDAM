@@ -29,6 +29,9 @@ export function filterQuery(filters: Filters, offset = 0): string {
   if (filters.section === 'favorites') parameters.set('favorite', 'true');
   if (filters.section === 'shared') parameters.set('shared', 'true');
   if (filters.section === 'trash') parameters.set('trash', 'true');
+  for (const [key, value] of Object.entries(filters.fields).sort(([left], [right]) => left.localeCompare(right))) {
+    parameters.set(`field.${key}`, value);
+  }
   if (filters.after) parameters.set('after', new Date(`${filters.after}T00:00:00Z`).toISOString());
   if (filters.before) {
     const end = new Date(`${filters.before}T00:00:00Z`);

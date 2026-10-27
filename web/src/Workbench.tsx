@@ -8,8 +8,8 @@ import type { Asset, AssetPage, Collection, Filters, Kind, Library, Section, Ses
 import { Brand, Confirm, IconButton, Modal, TypeIcon } from './ui';
 import { UploadDialog } from './UploadDialog';
 
-const initialFilters: Filters = { section: 'all', query: '', kind: '', tag: '', collection: '', sort: 'newest', after: '', before: '' };
-const emptyLibrary: Library = { asset_count: 0, version_count: 0, favorite_count: 0, trash_count: 0, shared_count: 0, original_bytes: 0, kinds: {}, tags: [], collections: [] };
+const initialFilters: Filters = { section: 'all', query: '', kind: '', tag: '', fields: {}, collection: '', sort: 'newest', after: '', before: '' };
+const emptyLibrary: Library = { asset_count: 0, version_count: 0, favorite_count: 0, trash_count: 0, shared_count: 0, original_bytes: 0, kinds: {}, tags: [], field_facets: [], collections: [] };
 const kinds: { id: Kind; label: string }[] = [{ id: 'image', label: 'Images' }, { id: 'video', label: 'Videos' }, { id: 'audio', label: 'Audio' }, { id: 'design', label: 'Design files' }, { id: 'document', label: 'Documents' }, { id: 'archive', label: 'Archives' }, { id: 'other', label: 'Other' }];
 
 export function Workbench({ session, onSignOut }: { session: Session; onSignOut: () => void }) {
@@ -28,6 +28,7 @@ export function Workbench({ session, onSignOut }: { session: Session; onSignOut:
   const [selectedIDs, setSelectedIDs] = useState<Set<string>>(new Set());
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [dateOpen, setDateOpen] = useState(false);
+  const [fieldsOpen, setFieldsOpen] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [uploadFiles, setUploadFiles] = useState<File[] | null>(null);
   const [newCollection, setNewCollection] = useState(false);
@@ -92,6 +93,20 @@ export function Workbench({ session, onSignOut }: { session: Session; onSignOut:
     change({ ...initialFilters, section, kind, collection });
     setSidebarOpen(false);
   }
+  function addFieldFilter() {
+    const facet = library.field_facets.find((field) => !Object.hasOwn(filters.fields, field.key) && field.values.length > 0);
+    if (!facet) { notify('All available fields are already filtered', true); return; }
+    change({ fields: { ...filters.fields, [facet.key]: facet.values[0].value } });
+    setFieldsOpen(true);
+  }
+  function changeFieldKey(previousKey: string, nextKey: string) {
+    const facet = library.field_facets.find((field) => field.key === nextKey);
+    if (!facet || (nextKey !== previousKey && Object.hasOwn(filters.fields, nextKey))) return;
+    const fields = { ...filters.fields };
+    delete fields[previousKey];
+    fields[nextKey] = facet.values[0]?.value ?? '';
+    change({ fields });
+  }
   async function run(operation: () => Promise<void>) {
     try { await operation(); } catch (failure) { notify(errorMessage(failure), true); }
   }
@@ -122,7 +137,8 @@ export function Workbench({ session, onSignOut }: { session: Session; onSignOut:
 
   const activeCollection = library.collections.find((collection) => collection.id === filters.collection);
   const title = activeCollection?.name ?? (filters.section === 'favorites' ? 'Favorites' : filters.section === 'shared' ? 'Shared assets' : filters.section === 'trash' ? 'Trash' : kinds.find((kind) => kind.id === filters.kind)?.label ?? 'All assets');
-  const hasFilters = Boolean(filters.query || filters.tag || filters.after || filters.before);
+  const hasFilters = Boolean(filters.query || filters.tag || filters.after || filters.before || Object.keys(filters.fields).length);
+  const availableFieldFacets = library.field_facets.filter((field) => Object.hasOwn(filters.fields, field.key) || field.values.length > 0);
   const sections = [
     { id: 'all' as const, label: 'All assets', icon: Images, count: library.asset_count },
     { id: 'favorites' as const, label: 'Favorites', icon: Star, count: library.favorite_count },
@@ -161,10 +177,22 @@ export function Workbench({ session, onSignOut }: { session: Session; onSignOut:
         <div className="library-toolbar"><div className="filter-controls">
           <label className="select-control"><TypeIcon kind={filters.kind || 'other'} size={16} /><select aria-label="Filter by file type" value={filters.kind} onChange={(event) => change({ kind: event.target.value })}><option value="">All formats</option>{kinds.map((kind) => <option key={kind.id} value={kind.id}>{kind.label}</option>)}</select></label>
           <label className="select-control"><Tag size={15} /><select aria-label="Filter by tag" value={filters.tag} onChange={(event) => change({ tag: event.target.value })}><option value="">All tags</option>{library.tags.map((tag) => <option key={tag.name} value={tag.name}>{tag.name} ({tag.count})</option>)}</select></label>
+          {library.field_facets.length > 0 && <button className={`button compact field-filter-toggle ${Object.keys(filters.fields).length ? 'active' : ''}`} aria-expanded={fieldsOpen} onClick={() => setFieldsOpen((previous) => !previous)}><SlidersHorizontal size={14} />Fields{Object.keys(filters.fields).length ? ` (${Object.keys(filters.fields).length})` : ''}</button>}
           <IconButton title="Filter by date" className={`icon-button filter-date ${dateOpen || filters.after || filters.before ? 'active' : ''}`} onClick={() => setDateOpen(!dateOpen)} aria-expanded={dateOpen}><CalendarDays size={17} /></IconButton>
-          {hasFilters && <button className="text-button clear-filters" onClick={() => change({ query: '', tag: '', after: '', before: '' })}><X size={13} />Clear</button>}
+          {hasFilters && <button className="text-button clear-filters" onClick={() => change({ query: '', tag: '', fields: {}, after: '', before: '' })}><X size={13} />Clear</button>}
         </div><div className="view-controls"><label className="sort-control"><ArrowDownWideNarrow size={16} /><select aria-label="Sort assets" value={filters.sort} onChange={(event) => change({ sort: event.target.value })}><option value="newest">Newest first</option><option value="oldest">Oldest first</option><option value="name">Name A-Z</option><option value="size">Largest first</option><option value="updated">Recently updated</option></select></label>
           <div className="view-switch" role="group" aria-label="Asset layout"><IconButton title="Grid view" aria-pressed={mode === 'grid'} onClick={() => setMode('grid')}><Grid2X2 size={17} /></IconButton><IconButton title="List view" aria-pressed={mode === 'list'} onClick={() => setMode('list')}><List size={19} /></IconButton></div></div></div>
+        {fieldsOpen && <div className="field-filters" aria-label="Custom field filters">
+          {Object.entries(filters.fields).map(([key, value]) => {
+            const facet = library.field_facets.find((field) => field.key === key);
+            return <div className="field-filter-row" key={key}>
+              <label>Field<select aria-label={`Custom field ${key}`} value={key} onChange={(event) => changeFieldKey(key, event.target.value)}>{availableFieldFacets.map((field) => <option key={field.key} value={field.key} disabled={field.key !== key && Object.hasOwn(filters.fields, field.key)}>{field.key}</option>)}</select></label>
+              <label>Value<select aria-label={`Value for ${key}`} value={value} onChange={(event) => change({ fields: { ...filters.fields, [key]: event.target.value } })}>{facet?.values.map((item) => <option key={item.value} value={item.value}>{item.value} ({item.count})</option>)}</select></label>
+              <IconButton title={`Remove field filter ${key}`} onClick={() => { const fields = { ...filters.fields }; delete fields[key]; change({ fields }); }}><X size={15} /></IconButton>
+            </div>;
+          })}
+          <button className="text-button" disabled={Object.keys(filters.fields).length >= Math.min(10, availableFieldFacets.length)} onClick={addFieldFilter}><Plus size={14} />Add field filter</button>
+        </div>}
         {dateOpen && <div className="date-filters"><SlidersHorizontal size={16} /><label>From<input type="date" aria-label="Imported from" value={filters.after} max={filters.before || undefined} onChange={(event) => change({ after: event.target.value })} /></label><label>To<input type="date" aria-label="Imported to" value={filters.before} min={filters.after || undefined} onChange={(event) => change({ before: event.target.value })} /></label><button className="text-button" onClick={() => change({ after: '', before: '' })}>Reset</button></div>}
         {selectedIDs.size > 0 && <div className="selection-toolbar"><IconButton title="Clear selection" onClick={() => setSelectedIDs(new Set())}><X size={16} /></IconButton><strong>{selectedIDs.size} selected</strong><div className="selection-actions">{filters.section === 'trash' ? <button className="button compact" onClick={() => void run(() => bulk('restore'))}><RotateCcw size={15} />Restore</button> : <><button className="button compact" aria-label="Add to collection" disabled={!library.collections.length} onClick={() => { setCollectionTarget(library.collections[0]?.id ?? ''); setCollectionError(''); setBulkCollection(true); }}><FolderPlus size={15} /><span>Add to collection</span></button><IconButton title="Move selected to trash" onClick={() => setBulkTrash(true)}><Trash2 size={17} /></IconButton></>}</div></div>}
         {libraryError && <div className="error-banner" role="alert"><CircleAlert size={17} /><span>{libraryError}</span><button className="text-button" onClick={() => refresh()}>Retry</button></div>}
@@ -175,7 +203,7 @@ export function Workbench({ session, onSignOut }: { session: Session; onSignOut:
             : loading && page.items.length === 0 ? <div className="asset-grid skeleton-grid" aria-label="Loading assets">{Array.from({ length: 8 }, (_, index) => <div className="skeleton-card" key={index}><div /><span /><small /></div>)}</div>
             : page.items.length ? <AssetGrid assets={page.items} mode={mode} selected={selectedIDs} onSelect={setSelected} onToggle={toggle} onToggleAll={() => setSelectedIDs(page.items.every((asset) => selectedIDs.has(asset.id)) ? new Set() : new Set(page.items.map((asset) => asset.id)))} onFavorite={(asset) => void favorite(asset)} />
               : <div className="empty-state"><div className="empty-icon">{filters.section === 'trash' ? <Trash2 size={39} strokeWidth={1.2} /> : <Images size={42} strokeWidth={1.2} />}</div><h2>{hasFilters ? 'No matching assets' : filters.section === 'trash' ? 'Trash is empty' : filters.section === 'favorites' ? 'No favorites yet' : filters.section === 'shared' ? 'No shared assets' : activeCollection ? 'This collection is empty' : 'Your library, a clean slate'}</h2>
-                {hasFilters ? <button className="button" onClick={() => change({ query: '', tag: '', after: '', before: '' })}><X size={15} />Clear filters</button> : filters.section === 'all' ? <button className="button primary" onClick={() => setUploadFiles([])}><Plus size={17} />Import your first assets</button> : null}</div>}
+                {hasFilters ? <button className="button" onClick={() => change({ query: '', tag: '', fields: {}, after: '', before: '' })}><X size={15} />Clear filters</button> : filters.section === 'all' ? <button className="button primary" onClick={() => setUploadFiles([])}><Plus size={17} />Import your first assets</button> : null}</div>}
         </div>
         {page.total > 0 && <footer className="pagination"><span>Showing {page.offset + 1}-{Math.min(page.offset + page.items.length, page.total)} of {page.total}</span><div><IconButton title="Previous page" disabled={loading || offset === 0} onClick={() => { setOffset(Math.max(0, offset - 60)); setSelectedIDs(new Set()); }}><ArrowLeft size={16} /></IconButton><span className="mono">{Math.floor(offset / 60) + 1} / {Math.max(1, Math.ceil(page.total / 60))}</span><IconButton title="Next page" disabled={loading || offset + 60 >= page.total} onClick={() => { setOffset(offset + 60); setSelectedIDs(new Set()); }}><ArrowRight size={16} /></IconButton></div></footer>}
       </div>

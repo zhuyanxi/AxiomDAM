@@ -51,6 +51,16 @@ type Collection struct {
 	Count int    `json:"count"`
 }
 
+type FieldFacet struct {
+	Key    string            `json:"key"`
+	Values []FieldValueFacet `json:"values"`
+}
+
+type FieldValueFacet struct {
+	Value string `json:"value"`
+	Count int    `json:"count"`
+}
+
 type Share struct {
 	ID            string     `json:"id"`
 	VersionID     string     `json:"version_id"`
@@ -127,6 +137,7 @@ func (metadata *Metadata) Validate() error {
 type Filter struct {
 	Query      string
 	Tag        string
+	Fields     map[string]string
 	Kind       string
 	Collection string
 	Favorite   bool

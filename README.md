@@ -9,6 +9,7 @@ A self-hosted creative asset library. Your originals stay in an official Perkeep
 - Streaming uploads, SHA-256 deduplication, and Perkeep chunked storage.
 - Responsive grid/list views, favorites, collections, tags, custom fields, and bulk actions.
 - Search across titles, filenames, descriptions, and tags; type, tag, collection, and date filters.
+- Exact custom-field filtering with aggregated, bounded facets.
 - EXIF-oriented JPEG/PNG/GIF/WebP thumbnails. Video and audio playback for browser-supported formats.
 - Immutable version history, original downloads with HTTP Range, and version restoration.
 - Directed `derived_from` and `used_in` asset relationships with incoming/outgoing navigation and provenance cycle protection.

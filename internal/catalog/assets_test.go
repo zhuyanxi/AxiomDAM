@@ -102,3 +102,60 @@ func TestMetadataAndSearch(t *testing.T) {
 		t.Fatal("empty title accepted")
 	}
 }
+
+func TestCustomFieldFiltersAndFacets(t *testing.T) {
+	storage := testStore(t)
+	assets := []Asset{}
+	metadata := []Metadata{
+		{Title: "Portrait A", Fields: map[string]string{"author": "Studio", "license": "Owned", "resolution": "4K"}},
+		{Title: "Portrait B", Fields: map[string]string{"author": "Studio", "license": "CC-BY", "resolution": "1080p"}},
+		{Title: "Portrait C", Fields: map[string]string{"author": "Independent", "license": "Owned", "note": "Director's cut"}},
+	}
+	for index, digest := range []string{"a", "b", "c"} {
+		asset, _, err := storage.Ingest(t.Context(), sampleInput(digest))
+		if err != nil {
+			t.Fatal(err)
+		}
+		asset, err = storage.Update(t.Context(), asset.ID, metadata[index])
+		if err != nil {
+			t.Fatal(err)
+		}
+		assets = append(assets, asset)
+	}
+	for _, test := range []struct {
+		fields map[string]string
+		want   int
+	}{
+		{map[string]string{"author": "Studio"}, 2},
+		{map[string]string{"author": "Studio", "license": "Owned"}, 1},
+		{map[string]string{"note": "Director's cut"}, 1},
+		{map[string]string{"author": "Studio' OR 1=1 --"}, 0},
+	} {
+		page, err := storage.List(t.Context(), Filter{Fields: test.fields})
+		if err != nil || page.Total != test.want {
+			t.Fatalf("fields %+v: want %d matches, got %d: %v", test.fields, test.want, page.Total, err)
+		}
+	}
+	if err := storage.Trash(t.Context(), assets[1].ID); err != nil {
+		t.Fatal(err)
+	}
+	library, err := storage.Library(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	facets := map[string]map[string]int{}
+	for _, field := range library.FieldFacets {
+		facets[field.Key] = map[string]int{}
+		for _, value := range field.Values {
+			facets[field.Key][value.Value] = value.Count
+		}
+	}
+	if facets["author"]["Studio"] != 1 || facets["author"]["Independent"] != 1 || facets["license"]["Owned"] != 2 || facets["note"]["Director's cut"] != 1 {
+		t.Fatalf("incorrect field facets: %+v", facets)
+	}
+	for _, field := range library.FieldFacets {
+		if len(field.Values) > 30 {
+			t.Fatalf("field %q exceeded the value facet bound", field.Key)
+		}
+	}
+}

@@ -32,12 +32,23 @@ func (server *Server) library(writer http.ResponseWriter, request *http.Request)
 func (server *Server) listAssets(writer http.ResponseWriter, request *http.Request) {
 	query := request.URL.Query()
 	filter := catalog.Filter{Query: query.Get("q"), Tag: query.Get("tag"), Kind: query.Get("kind"),
-		Collection: query.Get("collection"), Favorite: query.Get("favorite") == "true", Trash: query.Get("trash") == "true",
+		Fields: map[string]string{}, Collection: query.Get("collection"), Favorite: query.Get("favorite") == "true", Trash: query.Get("trash") == "true",
 		Shared: query.Get("shared") == "true", Sort: query.Get("sort"), Limit: 60}
 	if len(filter.Query) > 512 || utf8.RuneCountInString(filter.Tag) > 64 ||
 		(filter.Collection != "" && !uuidPattern.MatchString(filter.Collection)) {
 		problem(writer, http.StatusBadRequest, "invalid_filter", "Search filter is invalid or too long")
 		return
+	}
+	for name, values := range query {
+		if !strings.HasPrefix(name, "field.") {
+			continue
+		}
+		key := strings.TrimPrefix(name, "field.")
+		if strings.TrimSpace(key) == "" || utf8.RuneCountInString(key) > 64 || len(values) != 1 || utf8.RuneCountInString(values[0]) > 1000 || len(filter.Fields) >= 10 {
+			problem(writer, http.StatusBadRequest, "invalid_field_filter", "Use up to 10 field.<key>=<value> filters; field keys are limited to 64 and values to 1000 characters")
+			return
+		}
+		filter.Fields[key] = values[0]
 	}
 	for name, destination := range map[string]*int{"limit": &filter.Limit, "offset": &filter.Offset} {
 		if value := query.Get(name); value != "" {

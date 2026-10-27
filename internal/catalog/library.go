@@ -23,11 +23,12 @@ type Library struct {
 	OriginalBytes int64          `json:"original_bytes"`
 	Kinds         map[string]int `json:"kinds"`
 	Tags          []TagCount     `json:"tags"`
+	FieldFacets   []FieldFacet   `json:"field_facets"`
 	Collections   []Collection   `json:"collections"`
 }
 
 func (storage *Store) Library(ctx context.Context) (Library, error) {
-	library := Library{Kinds: map[string]int{}, Tags: []TagCount{}, Collections: []Collection{}}
+	library := Library{Kinds: map[string]int{}, Tags: []TagCount{}, FieldFacets: []FieldFacet{}, Collections: []Collection{}}
 	err := storage.pool.QueryRow(ctx, `SELECT
         COUNT(*) FILTER (WHERE deleted_at IS NULL),
         COUNT(*) FILTER (WHERE deleted_at IS NULL AND favorite),
@@ -71,6 +72,46 @@ func (storage *Store) Library(ctx context.Context) (Library, error) {
 			return library, err
 		}
 		library.Tags = append(library.Tags, tag)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return library, err
+	}
+	rows, err = storage.pool.Query(ctx, `WITH grouped AS (
+        SELECT entry.key, entry.value, COUNT(*) AS value_count
+        FROM assets a CROSS JOIN LATERAL jsonb_each_text(a.fields) AS entry
+        WHERE a.deleted_at IS NULL
+        GROUP BY entry.key, entry.value
+    ), ranked AS (
+        SELECT key, value, value_count,
+            SUM(value_count) OVER (PARTITION BY key) AS key_count,
+            ROW_NUMBER() OVER (PARTITION BY key ORDER BY value_count DESC, value) AS value_rank
+        FROM grouped
+    ), popular_keys AS (
+        SELECT key, MAX(key_count) AS key_count FROM ranked
+        GROUP BY key ORDER BY MAX(key_count) DESC, key LIMIT 30
+    )
+    SELECT r.key, r.value, r.value_count FROM ranked r
+    JOIN popular_keys p ON p.key=r.key
+    WHERE r.value_rank<=30 ORDER BY p.key_count DESC, r.key, r.value_rank`)
+	if err != nil {
+		return library, err
+	}
+	fieldIndexes := map[string]int{}
+	for rows.Next() {
+		var key string
+		var facet FieldValueFacet
+		if err := rows.Scan(&key, &facet.Value, &facet.Count); err != nil {
+			rows.Close()
+			return library, err
+		}
+		index, exists := fieldIndexes[key]
+		if !exists {
+			index = len(library.FieldFacets)
+			fieldIndexes[key] = index
+			library.FieldFacets = append(library.FieldFacets, FieldFacet{Key: key, Values: []FieldValueFacet{}})
+		}
+		library.FieldFacets[index].Values = append(library.FieldFacets[index].Values, facet)
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {

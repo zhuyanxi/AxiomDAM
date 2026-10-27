@@ -12,7 +12,9 @@ import (
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
+	"net/url"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -126,6 +128,55 @@ func TestRelationAPIPrivacyAndValidation(t *testing.T) {
 	response = apiRequest(t, client, "GET", target+"/relations", nil, true)
 	if err := json.NewDecoder(response.Body).Decode(&incoming); err != nil || len(incoming) != 0 {
 		t.Fatal("deleted relation still visible")
+	}
+}
+
+func TestCustomFieldFiltersAndLibraryFacets(t *testing.T) {
+	server, client := setupServer(t)
+	for _, value := range []string{"Studio", "Independent"} {
+		response := uploadFile(t, client, server.URL+"/api/assets", "field-filter-"+value+".txt", []byte("field filter fixture "+value))
+		expectStatus(t, response, http.StatusCreated)
+		var imported struct {
+			Asset catalog.Asset `json:"asset"`
+		}
+		if err := json.NewDecoder(response.Body).Decode(&imported); err != nil {
+			t.Fatal(err)
+		}
+		metadata := catalog.Metadata{Title: value, Fields: map[string]string{"author": value, "license": "A&B"}}
+		expectStatus(t, apiRequest(t, client, "PATCH", server.URL+"/api/assets/"+imported.Asset.ID, metadata, true), http.StatusOK)
+	}
+	parameters := url.Values{"field.author": {"Studio"}, "field.license": {"A&B"}}
+	response := apiRequest(t, client, "GET", server.URL+"/api/assets?"+parameters.Encode(), nil, true)
+	var page catalog.Page
+	if err := json.NewDecoder(response.Body).Decode(&page); err != nil || page.Total != 1 || page.Items[0].Fields["author"] != "Studio" {
+		t.Fatalf("field filters did not combine: %+v %v", page, err)
+	}
+	duplicate := url.Values{"field.author": {"Studio", "Independent"}}
+	expectStatus(t, apiRequest(t, client, "GET", server.URL+"/api/assets?"+duplicate.Encode(), nil, true), http.StatusBadRequest)
+	tooMany := url.Values{}
+	for index := range 11 {
+		tooMany.Set("field.key"+strconv.Itoa(index), "value")
+	}
+	expectStatus(t, apiRequest(t, client, "GET", server.URL+"/api/assets?"+tooMany.Encode(), nil, true), http.StatusBadRequest)
+	longValue := url.Values{"field.author": {strings.Repeat("x", 1001)}}
+	expectStatus(t, apiRequest(t, client, "GET", server.URL+"/api/assets?"+longValue.Encode(), nil, true), http.StatusBadRequest)
+	response = apiRequest(t, client, "GET", server.URL+"/api/library", nil, true)
+	var library struct {
+		FieldFacets []catalog.FieldFacet `json:"field_facets"`
+	}
+	if err := json.NewDecoder(response.Body).Decode(&library); err != nil {
+		t.Fatal(err)
+	}
+	values := map[string]int{}
+	for _, field := range library.FieldFacets {
+		if field.Key == "author" {
+			for _, facet := range field.Values {
+				values[facet.Value] = facet.Count
+			}
+		}
+	}
+	if values["Studio"] != 1 || values["Independent"] != 1 {
+		t.Fatalf("field facets missing from API: %+v", library.FieldFacets)
 	}
 }
 

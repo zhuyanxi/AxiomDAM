@@ -162,7 +162,8 @@ const assetFilter = ` FROM assets a JOIN versions v ON v.id=a.current_version_id
     AND (NOT $6 OR a.favorite)
     AND ($7::timestamptz IS NULL OR a.created_at >= $7)
     AND ($8::timestamptz IS NULL OR a.created_at < $8)
-    AND (NOT $9 OR EXISTS(SELECT 1 FROM shares s WHERE s.asset_id=a.id AND s.revoked_at IS NULL AND s.expires_at>now()))`
+	AND (NOT $9 OR EXISTS(SELECT 1 FROM shares s WHERE s.asset_id=a.id AND s.revoked_at IS NULL AND s.expires_at>now()))
+	AND a.fields @> $10::jsonb`
 
 func (storage *Store) List(ctx context.Context, filter Filter) (Page, error) {
 	if filter.Limit < 1 || filter.Limit > 100 {
@@ -182,8 +183,15 @@ func (storage *Store) List(ctx context.Context, filter Filter) (Page, error) {
 	case "updated":
 		order = "a.updated_at DESC, a.id"
 	}
+	if filter.Fields == nil {
+		filter.Fields = map[string]string{}
+	}
+	fields, err := json.Marshal(filter.Fields)
+	if err != nil {
+		return Page{}, err
+	}
 	arguments := []any{filter.Trash, filter.Query, filter.Tag, filter.Kind, filter.Collection,
-		filter.Favorite, filter.After, filter.Before, filter.Shared}
+		filter.Favorite, filter.After, filter.Before, filter.Shared, string(fields)}
 	page := Page{Items: []Asset{}, Limit: filter.Limit, Offset: filter.Offset}
 	transaction, err := storage.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
 	if err != nil {
@@ -194,7 +202,7 @@ func (storage *Store) List(ctx context.Context, filter Filter) (Page, error) {
 		return page, err
 	}
 	arguments = append(arguments, filter.Limit, filter.Offset)
-	rows, err := transaction.Query(ctx, "SELECT "+assetColumns+assetFilter+" ORDER BY "+order+" LIMIT $10 OFFSET $11", arguments...)
+	rows, err := transaction.Query(ctx, "SELECT "+assetColumns+assetFilter+" ORDER BY "+order+" LIMIT $11 OFFSET $12", arguments...)
 	if err != nil {
 		return page, err
 	}

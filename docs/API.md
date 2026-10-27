@@ -11,7 +11,7 @@ Use `Authorization: Bearer $AXIOMDAM_TOKEN` for CLI integrations. Browser login 
 | POST | `/api/session` | Session, upload limit, server version; sets a cookie. |
 | GET | `/api/session` | Current session status. |
 | DELETE | `/api/session` | Invalidates the current cookie session. |
-| GET | `/api/library` | Counts, file types, top 60 tags, collections. |
+| GET | `/api/library` | Counts, file types, top 60 tags, custom-field facets, collections, and storage capacity. |
 | GET | `/api/storage` | Authenticated filesystem capacity, free bytes/inodes, usage and warning state. |
 | GET | `/api/assets` | Filtered paginated assets. |
 | POST | `/api/assets` | One multipart `file`; creates or deduplicates an asset. |
@@ -55,6 +55,7 @@ Uploading an existing file into a new-version endpoint returns the existing asse
 - `q`: keyword/full-text or substring search across titles, descriptions, filenames, and tags; up to 512 bytes.
 - `kind`: `image`, `video`, `audio`, `design`, `document`, `archive`, `other`.
 - `tag`, `collection`: exact tag or collection UUID.
+- `field.<key>=<value>`: exact custom-field match. Repeat with different keys to combine filters using AND; a key may appear only once. Up to 10 fields; keys are limited to 64 characters and values to 1000. Values are compared exactly as stored, including spaces and punctuation.
 - `favorite=true`, `shared=true`, `trash=true`: optional scopes. Trash replaces the default active-asset scope.
 - `after`, `before`: RFC3339 timestamps, inclusive lower and exclusive upper bounds on import time.
 - `sort`: `newest` (default), `oldest`, `name`, `size`, `updated`. Ordering has a stable asset-ID tie breaker.
@@ -75,6 +76,10 @@ PATCH replaces the complete editable metadata object. It does not merge omitted 
 ```
 
 Titles: 1-240 characters. Description: at most 10000. Up to 30 tags (1-64 characters each, trimmed and deduplicated) and 30 string fields (keys 1-64, values up to 1000). Collection membership is separate, with at most 30 collections per asset. Trashed assets must be restored before editing or adding versions.
+
+## Custom Field Facets
+
+`GET /api/library` includes `field_facets`: up to 30 active custom-field keys, each with up to 30 most-common exact string values and counts. Facets exclude trashed assets. Ordering is deterministic by field frequency, field name, value frequency, then value. Fields are aggregated independently; other active search filters are not applied to these counts. Use `field.<key>=<value>` on `/api/assets` to filter exact JSONB values. The response is intentionally bounded; a high-cardinality field's less-common values may still be filtered through the API even if not listed in facets.
 
 ## Asset Relationships
 

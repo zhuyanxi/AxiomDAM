@@ -73,6 +73,50 @@ test('storage capacity warning and settings remain accessible', async ({ page },
   await page.screenshot({ path: testInfo.outputPath('storage-capacity.png'), fullPage: true });
 });
 
+test('custom metadata filters compose with bounded field facets', async ({ page, request }, testInfo) => {
+  const prefix = `Field facets ${randomUUID().slice(0, 8)}`;
+  const ids: string[] = [];
+  try {
+    await signIn(page);
+    for (const [title, metadata] of [
+      [`${prefix} A`, { author: 'Studio', license: 'Owned' }],
+      [`${prefix} B`, { author: 'Studio', license: 'CC-BY' }],
+      [`${prefix} C`, { author: 'Independent', license: 'Owned' }],
+    ] as const) {
+      const content = await picture(page, title);
+      const response = await request.post('/api/assets', { headers: authorization, multipart: {
+        file: { name: `${title}.png`, mimeType: 'image/png', buffer: content },
+      } });
+      expect(response.status()).toBe(201);
+      const imported = await response.json();
+      ids.push(imported.asset.id);
+      const updated = await request.patch(`/api/assets/${imported.asset.id}`, { headers: authorization, data: {
+        title, description: '', tags: [], fields: metadata, favorite: false,
+      } });
+      expect(updated.status()).toBe(200);
+    }
+    await page.reload();
+    await page.getByRole('searchbox', { name: 'Search assets' }).fill(prefix);
+    await expect(page.locator('.asset-card')).toHaveCount(3);
+    await page.getByRole('button', { name: 'Fields', exact: true }).click();
+    await page.getByRole('button', { name: 'Add field filter', exact: true }).click();
+    await page.getByRole('combobox', { name: 'Custom field author', exact: true }).selectOption('author');
+    await page.getByRole('combobox', { name: 'Value for author', exact: true }).selectOption('Studio');
+    await expect(page.locator('.asset-card')).toHaveCount(2);
+    await page.getByRole('button', { name: 'Add field filter', exact: true }).click();
+    await page.getByRole('combobox', { name: 'Custom field license', exact: true }).selectOption('license');
+    await page.getByRole('combobox', { name: 'Value for license', exact: true }).selectOption('Owned');
+    await expect(page.locator('.asset-card')).toHaveCount(1);
+    await noOverflow(page);
+    await accessible(page);
+    await page.screenshot({ path: testInfo.outputPath('field-facets.png'), fullPage: true });
+    await page.getByRole('button', { name: `Remove field filter author`, exact: true }).click();
+    await expect(page.locator('.asset-card')).toHaveCount(2);
+    const invalid = await request.get(`/api/assets?${new URLSearchParams([['field.author', 'one'], ['field.author', 'two']])}`, { headers: authorization });
+    expect(invalid.status()).toBe(400);
+  } finally { await cleanup(request, ids); }
+});
+
 test('asset relationships support both directions, errors and unlinking', async ({ page, request }, testInfo) => {
   const suffix = randomUUID().slice(0, 8);
   const sourceTitle = `Relation source ${suffix}`;

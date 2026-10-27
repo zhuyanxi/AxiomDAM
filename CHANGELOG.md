@@ -7,6 +7,7 @@
 - Report filesystem capacity in the API/workbench, warn before exhaustion, and reject new uploads when the free-space/inode reserve is low.
 - Add offline dry-run-first GC, explicit backup confirmation, optional trash retention, shared-chunk verification, data/catalog identity checks, and exclusive maintenance locks. No automatic or HTTP permanent deletion is introduced.
 - Add private directed asset relationships (`derived_from`, `used_in`), provenance cycle protection, incoming/outgoing navigation, export, and backup/restore verification.
+- Add exact AND-composable custom-field filters and bounded top-value JSONB facets for active assets.
 - Add migration 002 for catalog identity and migration 003 for relationships. Keep the data directory paired with its database across restores; first upgrade binds an existing complete store before maintenance is permitted.
 
 ## 0.1.0 - 2026-10-26

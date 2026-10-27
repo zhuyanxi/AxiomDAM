@@ -66,8 +66,14 @@ export interface Library {
   original_bytes: number;
   kinds: Partial<Record<Kind, number>>;
   tags: { name: string; count: number }[];
+  field_facets: FieldFacet[];
   collections: Collection[];
   storage?: StorageCapacity;
+}
+
+export interface FieldFacet {
+  key: string;
+  values: { value: string; count: number }[];
 }
 
 export interface StorageCapacity {
@@ -118,6 +124,7 @@ export interface Filters {
   query: string;
   kind: string;
   tag: string;
+  fields: Record<string, string>;
   collection: string;
   sort: string;
   after: string;
