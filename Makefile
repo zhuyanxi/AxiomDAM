@@ -1,4 +1,4 @@
-.PHONY: build frontend docker-images init gc test test-integration test-log-privacy e2e check dev-up dev-down
+.PHONY: build frontend docker-images init import gc test test-integration test-log-privacy e2e check dev-up dev-down
 
 VERSION ?= 0.1.0
 IMAGE_PREFIX ?= axiomdam
@@ -7,6 +7,10 @@ FRONTEND_IMAGE ?= $(IMAGE_PREFIX)-web
 PORT ?= 8080
 DB_PORT ?= 54328
 GC_ARGS ?=
+SOURCE ?=
+IMPORT_STATE ?=
+IMPORT_API_URL ?= http://web:8080
+IMPORT_ARGS ?=
 
 frontend:
 	npm --prefix web ci
@@ -25,9 +29,15 @@ init: docker-images
 gc:
 	docker compose run --rm --no-deps app gc $(GC_ARGS)
 
+import:
+	@test -n "$(SOURCE)" || (printf '%s\n' 'Set SOURCE=/path/to/folder' && exit 1)
+	@test -d "$(SOURCE)" || (printf '%s\n' 'SOURCE must be a readable directory' && exit 1)
+	@test -n "$(IMPORT_STATE)" || (printf '%s\n' 'Set IMPORT_STATE=/path/to/private/checkpoints' && exit 1)
+	@source_dir="$$(cd "$(SOURCE)" && pwd -P)" && state_dir="$$(mkdir -p "$(IMPORT_STATE)" && chmod 700 "$(IMPORT_STATE)" && cd "$(IMPORT_STATE)" && pwd -P)" && AXIOMDAM_BACKEND_IMAGE=$(BACKEND_IMAGE) AXIOMDAM_VERSION=$(VERSION) docker compose run --rm --no-deps --user "$$(id -u):$$(id -g)" -v "$$source_dir:$$source_dir:ro" -v "$$state_dir:$$state_dir" app import --source "$$source_dir" --state-dir "$$state_dir" --api-url "$(IMPORT_API_URL)" $(IMPORT_ARGS)
+
 test:
 	npm --prefix web test
-	go test -race ./internal/blobstore ./internal/config ./internal/datalock ./internal/media ./cmd/axiomdam
+	go test -race ./internal/blobstore ./internal/config ./internal/datalock ./internal/ingest ./internal/media ./cmd/axiomdam
 
 test-integration:
 	@test -n "$(AXIOMDAM_TEST_DATABASE_URL)" || (printf '%s\n' 'Set AXIOMDAM_TEST_DATABASE_URL first' && exit 1)

@@ -101,11 +101,11 @@ test('custom metadata filters compose with bounded field facets', async ({ page,
     await page.getByRole('button', { name: 'Fields', exact: true }).click();
     await page.getByRole('button', { name: 'Add field filter', exact: true }).click();
     await page.getByRole('combobox', { name: 'Custom field author', exact: true }).selectOption('author');
-    await page.getByRole('combobox', { name: 'Value for author', exact: true }).selectOption('Studio');
+    await page.getByRole('textbox', { name: 'Value for author', exact: true }).fill('Studio');
     await expect(page.locator('.asset-card')).toHaveCount(2);
     await page.getByRole('button', { name: 'Add field filter', exact: true }).click();
     await page.getByRole('combobox', { name: 'Custom field license', exact: true }).selectOption('license');
-    await page.getByRole('combobox', { name: 'Value for license', exact: true }).selectOption('Owned');
+    await page.getByRole('textbox', { name: 'Value for license', exact: true }).fill('Owned');
     await expect(page.locator('.asset-card')).toHaveCount(1);
     await noOverflow(page);
     await accessible(page);

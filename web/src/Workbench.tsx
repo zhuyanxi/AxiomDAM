@@ -187,7 +187,7 @@ export function Workbench({ session, onSignOut }: { session: Session; onSignOut:
             const facet = library.field_facets.find((field) => field.key === key);
             return <div className="field-filter-row" key={key}>
               <label>Field<select aria-label={`Custom field ${key}`} value={key} onChange={(event) => changeFieldKey(key, event.target.value)}>{availableFieldFacets.map((field) => <option key={field.key} value={field.key} disabled={field.key !== key && Object.hasOwn(filters.fields, field.key)}>{field.key}</option>)}</select></label>
-              <label>Value<select aria-label={`Value for ${key}`} value={value} onChange={(event) => change({ fields: { ...filters.fields, [key]: event.target.value } })}>{facet?.values.map((item) => <option key={item.value} value={item.value}>{item.value} ({item.count})</option>)}</select></label>
+              <label>Value<input aria-label={`Value for ${key}`} list={`field-values-${encodeURIComponent(key)}`} maxLength={1000} value={value} onChange={(event) => change({ fields: { ...filters.fields, [key]: event.target.value } })} /><datalist id={`field-values-${encodeURIComponent(key)}`}>{facet?.values.map((item) => <option key={item.value} value={item.value} label={`${item.count} assets`} />)}</datalist></label>
               <IconButton title={`Remove field filter ${key}`} onClick={() => { const fields = { ...filters.fields }; delete fields[key]; change({ fields }); }}><X size={15} /></IconButton>
             </div>;
           })}

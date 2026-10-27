@@ -100,8 +100,13 @@ func (server *Server) login(writer http.ResponseWriter, request *http.Request) {
 }
 
 func (server *Server) sessionInfo(writer http.ResponseWriter, request *http.Request) {
+	identity, err := server.catalog.Identity(request.Context())
+	if err != nil {
+		server.failure(writer, err)
+		return
+	}
 	respond(writer, http.StatusOK, map[string]any{"authenticated": true,
-		"max_upload_bytes": server.configuration.MaxUploadBytes, "version": server.configuration.Version})
+		"max_upload_bytes": server.configuration.MaxUploadBytes, "version": server.configuration.Version, "library_id": identity})
 }
 
 func (server *Server) logout(writer http.ResponseWriter, request *http.Request) {

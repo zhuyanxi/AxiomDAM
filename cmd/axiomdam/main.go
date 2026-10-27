@@ -46,10 +46,10 @@ func run(arguments []string, output io.Writer) error {
 		_, err := fmt.Fprintln(output, "AxiomDAM "+version)
 		return err
 	case "help", "--help", "-h":
-		_, err := fmt.Fprintln(output, "Usage: axiomdam [serve|init|version|healthcheck|gc]\n\ninit --port 8080 --database-port 54328 --path .env\ngc [--purge-trash-after 720h] [--delete --backup-confirmed]\nGC is offline and defaults to dry-run.\nConfiguration: .env and environment variables (environment takes precedence)")
+		_, err := fmt.Fprintln(output, "Usage: axiomdam [serve|init|version|healthcheck|gc|import]\n\ninit --port 8080 --database-port 54328 --path .env\ngc [--purge-trash-after 720h] [--delete --backup-confirmed]\nimport --source DIR --state-dir DIR [--api-url URL] [--collection-id UUID] [--dry-run]\nGC is offline and defaults to dry-run. Imports resume from a private JSONL checkpoint.\nConfiguration: .env and environment variables (environment takes precedence)")
 		return err
-	case "serve", "healthcheck", "gc":
-		if len(arguments) != 0 && command != "gc" {
+	case "serve", "healthcheck", "gc", "import":
+		if len(arguments) != 0 && command != "gc" && command != "import" {
 			return errors.New("unexpected arguments; run axiomdam --help")
 		}
 		if err := godotenv.Load(); err != nil && !os.IsNotExist(err) {
@@ -57,6 +57,9 @@ func run(arguments []string, output io.Writer) error {
 		}
 		if command == "gc" {
 			return collectGarbage(arguments, output)
+		}
+		if command == "import" {
+			return importFolder(arguments, output)
 		}
 		if command == "healthcheck" {
 			return healthcheck()

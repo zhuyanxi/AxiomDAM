@@ -2,6 +2,8 @@ package httpapi
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"io"
 	"net/http"
@@ -104,6 +106,13 @@ func (server *Server) upload(writer http.ResponseWriter, request *http.Request) 
 	if err != nil {
 		server.failure(writer, err)
 		return
+	}
+	if expected := request.Header.Get("X-Content-SHA256"); expected != "" {
+		decoded, err := hex.DecodeString(expected)
+		if err != nil || len(decoded) != sha256.Size || !strings.EqualFold(expected, original.Hash) {
+			problem(writer, http.StatusBadRequest, "source_changed", "Uploaded content did not match the scanned source checksum")
+			return
+		}
 	}
 	thumbnailRef := ""
 	if len(thumbnail) > 0 {

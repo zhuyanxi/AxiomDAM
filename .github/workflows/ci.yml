@@ -54,7 +54,7 @@ jobs:
           npm --prefix web test
       - name: Backend tests and static checks
         run: |
-          go test -race ./internal/blobstore ./internal/catalog ./internal/config ./internal/datalock ./internal/httpapi ./internal/media ./cmd/axiomdam
+          go test -race ./internal/blobstore ./internal/catalog ./internal/config ./internal/datalock ./internal/httpapi ./internal/ingest ./internal/media ./cmd/axiomdam
           make check
       - name: Dependency security checks
         run: |

@@ -110,6 +110,7 @@ export interface Session {
   authenticated: boolean;
   max_upload_bytes: number;
   version: string;
+  library_id: string;
 }
 
 export interface UploadResult {

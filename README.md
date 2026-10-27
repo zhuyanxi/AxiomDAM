@@ -7,6 +7,7 @@ A self-hosted creative asset library. Your originals stay in an official Perkeep
 ## Included In 0.1
 
 - Streaming uploads, SHA-256 deduplication, and Perkeep chunked storage.
+- Resumable local-folder imports with read-only scanning and durable checkpoints.
 - Responsive grid/list views, favorites, collections, tags, custom fields, and bulk actions.
 - Search across titles, filenames, descriptions, and tags; type, tag, collection, and date filters.
 - Exact custom-field filtering with aggregated, bounded facets.
@@ -32,11 +33,34 @@ docker compose up -d --wait
 
 `make init` creates the private `.env` after building the images, running the initializer as your current host user so the file remains yours. To build only, run `make docker-images VERSION=0.1.0`.
 
+## Import Local Folders
+
+After the stack is running, scan a folder and import its files through the API:
+
+```sh
+make import SOURCE="$HOME/Creative Assets" IMPORT_STATE="$HOME/.local/state/axiomdam/creative-assets" IMPORT_ARGS=--dry-run
+make import SOURCE="$HOME/Creative Assets" IMPORT_STATE="$HOME/.local/state/axiomdam/creative-assets"
+```
+
+The source is read-only. Checkpoint state is private, must live outside the source folder, and is bound to the source path, API origin, library, and collection. Re-running skips unchanged files; changed files created by this import become new versions. Files that only deduplicated against another existing asset remain independent if their contents later change. Removing a source file never deletes a library asset. See [docs/API.md](docs/API.md#local-folder-import) for failure recovery and options.
+
 Open `http://localhost:8080`. The access key is `AXIOMDAM_TOKEN` in the generated `.env`. This file is private (`0600`), ignored by Git and Docker, and is never overwritten by `init`. Do not publish it. Choose other ports with `make init PORT=8188 DB_PORT=54330` instead of `make init` before initialization; no local Go binary is required.
 
 For a downloaded release binary, run `./axiomdam init` and `docker compose up -d db --wait`, then `./axiomdam serve`. No Node.js is needed: the frontend is embedded in the binary. Keep the generated `.env` in the working directory, or supply environment variables directly.
 
 ## Development And Tests
+
+Import a local folder through the API. Choose a checkpoint directory outside the source; it stores only file metadata and server asset IDs, not file contents.
+
+```sh
+make dev-up
+make import SOURCE="$HOME/Creative Assets" IMPORT_STATE="$HOME/.local/state/axiomdam/creative-assets" IMPORT_ARGS=--dry-run
+make import SOURCE="$HOME/Creative Assets" IMPORT_STATE="$HOME/.local/state/axiomdam/creative-assets"
+```
+
+The scanner is read-only, skips symlinks, hashes files, deduplicates through the API, and resumes from a private checkpoint. Changed files become new versions only when the original path owns that asset; otherwise they create a separate asset. See [docs/API.md](docs/API.md#local-folder-import) for recovery and collection options.
+
+Removing a source file never deletes a library asset. To import into a remote HTTPS deployment, set `IMPORT_API_URL=https://assets.example.com`.
 
 ```sh
 docker compose up -d db --wait
@@ -56,7 +80,7 @@ node scripts/backup-drill.mjs
 
 Postgres integration tests create isolated temporary schemas and require permission to create schemas. Tests never truncate an existing catalog. Browser tests use the configured running application, import uniquely named assets, and move those test assets to trash afterward. Use a dedicated database for fully disposable tests. See [docs/OPERATIONS.md](docs/OPERATIONS.md) for backup, restore, public HTTPS deployment, and upgrades, and [docs/API.md](docs/API.md) for the HTTP contract.
 
-For browser acceptance tests, first run `make dev-up`; the test browser uses the same-origin Nginx frontend and its `/api` proxy. For native backend development, `docker compose up -d db --wait` and `./bin/axiomdam serve` still expose the embedded frontend.
+For browser acceptance tests, first run `make dev-up`; the test browser uses the same-origin Nginx frontend and its `/api` proxy. For native backend development, `docker compose up -d db --wait` and `./bin/axiomdam serve` still expose the embedded frontend. Local-folder imports are resumable and read-only; removing files from the source never deletes DAM assets. See [docs/API.md](docs/API.md#local-folder-import) for checkpoint and recovery behavior.
 
 The optional restore drill requires the local Compose installation and briefly stops application writes. It creates an isolated disposable project, verifies restored metadata, asset relationships, share state, and original SHA-256, then removes only its own containers and volumes. Its two fixtures are moved to trash in the source library. Run it on an acceptance deployment to avoid adding test data to a personal library.
 

@@ -46,7 +46,25 @@ curl --fail-with-body -H "Authorization: Bearer $AXIOMDAM_TOKEN" \
 
 Supply `?collection_id={UUID}` to attach an imported asset to a collection. Send exactly one multipart part named `file`; metadata is a separate request. Uploads are bounded to the configured limit, two concurrent jobs, and one image decoder. Empty files are rejected. Responses are `201` for a new asset/version and `200` for duplicates, with `{"asset":{...},"duplicate":false}`. SHA-256 uniqueness and advisory locks prevent duplicate records during concurrent uploads.
 
+Trusted import clients may include `X-Content-SHA256: <64 lowercase hex characters>`. The server compares it with the bytes actually received before creating metadata; mismatch returns `400 source_changed`. The immutable uploaded chunks may remain unreferenced and are eligible for offline GC.
+
 Uploading an existing file into a new-version endpoint returns the existing asset when it belongs to that asset's history; it does not create a duplicate or silently activate an old version. A duplicate belonging to another asset is `409`. An existing asset in trash is returned as a duplicate with `deleted_at` populated; it is not implicitly restored.
+
+## Local Folder Import
+
+Use the CLI image's `import` command through `make import`:
+
+```sh
+make dev-up
+make import SOURCE="$HOME/Creative Assets" IMPORT_STATE="$HOME/.local/state/axiomdam/creative-assets" IMPORT_ARGS=--dry-run
+make import SOURCE="$HOME/Creative Assets" IMPORT_STATE="$HOME/.local/state/axiomdam/creative-assets"
+```
+
+The source is recursively scanned in sorted relative-path order. Regular files are streamed one at a time; symlinks and non-regular files are skipped. The source mount is read-only. Imports calculate SHA-256, use the normal server deduplication path, and atomically append/fsync a private JSONL checkpoint after each successful asset. Keep the state directory outside the source and backed up separately; permissions must be private. A checkpoint binds to the canonical source path, API origin, library identity, and collection. Reusing it for a different source/destination is refused.
+
+Rerunning skips a file only when its path, size, hash, and checkpointed server asset still match. If an imported file changes, a source-owned asset gets a new immutable version. If the original import only deduplicated against an unrelated existing asset, a later changed source creates its own asset rather than changing the unrelated asset's history. A permanently purged checkpoint asset is imported again. Interrupted uploads are safe to retry; server-side content hashes deduplicate a request that succeeded just before a client/checkpoint interruption. A final incomplete checkpoint line is truncated on restart; malformed complete records stop the import for manual inspection.
+
+`AXIOMDAM_TOKEN` comes from `.env` and is never echoed. `make import` defaults `IMPORT_API_URL` to `http://web:8080`; set `IMPORT_API_URL=https://assets.example.com` for a remote server. Plain HTTP is accepted only for localhost or the private Compose service `web`. `IMPORT_ARGS='--collection-id UUID'` attaches new assets to a collection. The default scans and uploads; `--dry-run` prints only file count and bytes, and never contacts the API or creates checkpoint state. The command continues after per-file errors, returns a nonzero exit, and retries failed files on the next run. Do not edit the checkpoint manually.
 
 ## Search
 

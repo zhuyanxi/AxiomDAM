@@ -7,6 +7,7 @@
 ## 0.1 版本功能
 
 - 流式上传、SHA-256 内容去重，以及 Perkeep 分块存储。
+- 支持断点恢复的本地目录导入；只读扫描并持久记录 checkpoint。
 - 自适应网格和列表视图、收藏、素材集、标签、自定义字段和批量操作。
 - 支持搜索标题、文件名、描述和标签，并可按文件类型、标签、素材集和日期筛选。
 - 支持自定义字段精确筛选，并按常用字段和值聚合展示 facets。
@@ -32,11 +33,34 @@ docker compose up -d --wait
 
 `make init` 会先构建镜像，再以当前宿主机用户运行初始化程序，创建权限受限且归当前用户所有的 `.env`。如只需打包镜像，可运行 `make docker-images VERSION=0.1.0`。
 
+## 导入本地目录
+
+服务启动后，可先扫描目录，再通过 API 导入文件：
+
+```sh
+make import SOURCE="$HOME/Creative Assets" IMPORT_STATE="$HOME/.local/state/axiomdam/creative-assets" IMPORT_ARGS=--dry-run
+make import SOURCE="$HOME/Creative Assets" IMPORT_STATE="$HOME/.local/state/axiomdam/creative-assets"
+```
+
+源目录以只读方式挂载。checkpoint 必须保存在源目录之外且保持私有，并绑定源路径、API 地址、素材库和素材集。重复运行会跳过未变文件；由该导入创建且后续发生变化的文件会追加为新版本。如果文件最初只是去重命中了其他素材，之后变化会创建独立素材。删除源文件不会删除素材库中的资产。失败恢复和完整参数见 [API 文档](docs/API.md#local-folder-import)。
+
 打开 `http://localhost:8080`。登录密钥保存在生成的 `.env` 文件中的 `AXIOMDAM_TOKEN` 字段内。该文件权限为 `0600`，已从 Git 和 Docker 构建上下文中排除，`init` 不会覆盖已有配置。请勿公开此文件。若需更换端口，初始化时使用 `make init PORT=8188 DB_PORT=54330`，无需本地 Go 二进制文件。
 
 使用下载的发布版程序时，运行 `./axiomdam init`，然后执行 `docker compose up -d db --wait`，最后运行 `./axiomdam serve`。前端已经嵌入程序，无需安装 Node.js。请将生成的 `.env` 保留在工作目录中，或者通过环境变量提供配置。
 
 ## 开发与测试
+
+可通过 API 导入本地目录。checkpoint 目录必须放在源目录之外；其中仅保存文件元数据与服务端素材 ID，不保存文件内容。
+
+```sh
+make dev-up
+make import SOURCE="$HOME/Creative Assets" IMPORT_STATE="$HOME/.local/state/axiomdam/creative-assets" IMPORT_ARGS=--dry-run
+make import SOURCE="$HOME/Creative Assets" IMPORT_STATE="$HOME/.local/state/axiomdam/creative-assets"
+```
+
+扫描器只读源目录、跳过符号链接、计算文件哈希、通过 API 去重，并从私有 checkpoint 恢复进度。文件变更时，只有该路径创建的素材才会追加新版本；若原文件只是去重命中了其他素材，则创建独立素材。详见 [API 文档](docs/API.md#local-folder-import) 的恢复与素材集选项。
+
+删除源文件不会删除素材库中的资产。导入远端 HTTPS 服务时，设置 `IMPORT_API_URL=https://assets.example.com`。
 
 ```sh
 docker compose up -d db --wait
@@ -54,7 +78,7 @@ make check
 node scripts/backup-drill.mjs
 ```
 
-Postgres 集成测试会创建独立的临时 schema，因此需要创建 schema 的权限。测试不会清空或截断现有素材库。浏览器测试会连接已配置运行的应用，导入带唯一名称的测试素材，并在结束时将测试素材移入回收站。若需要完全隔离的数据环境，请使用专用测试数据库。备份、恢复、HTTPS 部署和升级说明见[运维文档](docs/OPERATIONS.md)；HTTP 接口说明见 [API 文档](docs/API.md)。
+Postgres 集成测试会创建独立的临时 schema，因此需要创建 schema 的权限。测试不会清空或截断现有素材库。浏览器测试会连接已配置运行的应用，导入带唯一名称的测试素材，并在结束时将测试素材移入回收站。若需要完全隔离的数据环境，请使用专用测试数据库。备份、恢复、HTTPS 部署和升级说明见[运维文档](docs/OPERATIONS.md)；HTTP 接口说明见 [API 文档](docs/API.md)。本地目录导入支持断点恢复且只读源文件；从源目录删除文件不会删除 DAM 素材。checkpoint 与重试语义见 [API 文档](docs/API.md#local-folder-import)。
 
 运行浏览器验收测试前，先执行 `make dev-up`。测试浏览器会连接同源 Nginx 前端，再由它代理 `/api` 请求。原生后端开发仍可通过 `docker compose up -d db --wait` 和 `./bin/axiomdam serve` 使用内嵌前端。
 

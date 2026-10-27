@@ -216,6 +216,10 @@ func expectStatus(t *testing.T, response *http.Response, expected int) {
 }
 
 func uploadFile(t *testing.T, client *http.Client, url, filename string, content []byte) *http.Response {
+	return uploadFileWithChecksum(t, client, url, filename, content, "")
+}
+
+func uploadFileWithChecksum(t *testing.T, client *http.Client, url, filename string, content []byte, checksum string) *http.Response {
 	t.Helper()
 	var body bytes.Buffer
 	writer := multipart.NewWriter(&body)
@@ -231,12 +235,26 @@ func uploadFile(t *testing.T, client *http.Client, url, filename string, content
 	}
 	request.Header.Set("Authorization", "Bearer "+testToken)
 	request.Header.Set("Content-Type", writer.FormDataContentType())
+	if checksum != "" {
+		request.Header.Set("X-Content-SHA256", checksum)
+	}
 	response, err := client.Do(request)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { response.Body.Close() })
 	return response
+}
+
+func TestUploadRejectsContentDifferentFromScanChecksum(t *testing.T) {
+	server, client := setupServer(t)
+	response := uploadFileWithChecksum(t, client, server.URL+"/api/assets", "scanned.txt", []byte("source changed after hashing"), strings.Repeat("0", 64))
+	expectStatus(t, response, http.StatusBadRequest)
+	page := apiRequest(t, client, "GET", server.URL+"/api/assets", nil, true)
+	var result catalog.Page
+	if err := json.NewDecoder(page.Body).Decode(&result); err != nil || result.Total != 0 {
+		t.Fatalf("checksum mismatch created an asset: %+v %v", result, err)
+	}
 }
 
 func imageBytes(t *testing.T) []byte {
