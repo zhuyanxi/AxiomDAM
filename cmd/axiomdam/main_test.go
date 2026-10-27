@@ -13,7 +13,7 @@ import (
 func TestInitializeProtectsCredentials(t *testing.T) {
 	path := filepath.Join(t.TempDir(), ".env")
 	var output bytes.Buffer
-	if err := initialize([]string{"--path", path, "--port", "8188"}, &output); err != nil {
+	if err := initialize([]string{"--path", path, "--port", "8188", "--database-port", "54330"}, &output); err != nil {
 		t.Fatal(err)
 	}
 	values, err := godotenv.Read(path)
@@ -22,6 +22,9 @@ func TestInitializeProtectsCredentials(t *testing.T) {
 	}
 	if len(values["AXIOMDAM_TOKEN"]) < 32 || values["AXIOMDAM_TOKEN"] == values["POSTGRES_PASSWORD"] || values["AXIOMDAM_PUBLIC_URL"] != "http://localhost:8188" {
 		t.Fatal("invalid generated credentials or ports")
+	}
+	if values["AXIOMDAM_PORT"] != "8188" || values["POSTGRES_PORT"] != "54330" || !strings.Contains(values["DATABASE_URL"], ":54330/") {
+		t.Fatal("custom application and database ports were not preserved")
 	}
 	if strings.Contains(output.String(), values["AXIOMDAM_TOKEN"]) || strings.Contains(output.String(), values["POSTGRES_PASSWORD"]) {
 		t.Fatal("credentials leaked to stdout")

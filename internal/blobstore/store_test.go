@@ -100,3 +100,36 @@ func countFiles(t *testing.T, root string) int {
 	}
 	return count
 }
+
+func TestStoreBinding(t *testing.T) {
+	storage, err := New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := storage.Bind(t.Context(), "first-catalog", nil, false); err == nil {
+		t.Fatal("unbound maintenance was permitted")
+	}
+	if err := storage.Bind(t.Context(), "first-catalog", nil, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := storage.Bind(t.Context(), "other-catalog", nil, false); err == nil {
+		t.Fatal("mismatched catalog was permitted")
+	}
+	if err := storage.Bind(t.Context(), "first-catalog", nil, false); err != nil {
+		t.Fatal(err)
+	}
+	unbound, err := New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	file, err := unbound.Put(t.Context(), bytes.NewBufferString("retained original"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := unbound.Bind(t.Context(), "empty-catalog", nil, true); err == nil {
+		t.Fatal("nonempty volume was bound to an empty catalog")
+	}
+	if err := unbound.Bind(t.Context(), "existing-catalog", []string{file.Ref}, true); err != nil {
+		t.Fatal(err)
+	}
+}

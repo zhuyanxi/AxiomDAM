@@ -67,6 +67,7 @@ func (server *Server) routes() {
 	server.private("GET /api/session", server.sessionInfo)
 	server.private("DELETE /api/session", server.logout)
 	server.private("GET /api/library", server.library)
+	server.private("GET /api/storage", server.storageInfo)
 	server.private("GET /api/assets", server.listAssets)
 	server.private("POST /api/assets", server.upload)
 	server.private("GET /api/assets/{id}", server.getAsset)
@@ -80,6 +81,9 @@ func (server *Server) routes() {
 	server.private("PUT /api/assets/{id}/current-version", server.makeCurrent)
 	server.private("GET /api/assets/{id}/versions/{version}/file", server.assetFile)
 	server.private("PUT /api/assets/{id}/collections", server.setCollections)
+	server.private("GET /api/assets/{id}/relations", server.relations)
+	server.private("POST /api/assets/{id}/relations", server.createRelation)
+	server.private("DELETE /api/assets/{id}/relations/{relation}", server.removeRelation)
 	server.private("POST /api/collections", server.createCollection)
 	server.private("DELETE /api/collections/{id}", server.deleteCollection)
 	server.private("GET /api/assets/{id}/shares", server.shares)
@@ -109,7 +113,7 @@ func (server *Server) private(pattern string, handler http.HandlerFunc) {
 				return
 			}
 		}
-		for _, name := range []string{"id", "version", "share"} {
+		for _, name := range []string{"id", "version", "share", "relation"} {
 			if id := request.PathValue(name); id != "" && !uuidPattern.MatchString(id) {
 				problem(writer, http.StatusBadRequest, "invalid_id", "Invalid resource identifier")
 				return
@@ -182,6 +186,10 @@ func (server *Server) failure(writer http.ResponseWriter, err error) {
 		problem(writer, http.StatusConflict, "conflict", "A resource with this name already exists or a referenced resource is unavailable")
 	case errors.Is(err, catalog.ErrContentExists):
 		problem(writer, http.StatusConflict, "content_exists", "This content already belongs to another asset")
+	case errors.Is(err, catalog.ErrInvalidRelation):
+		problem(writer, http.StatusBadRequest, "invalid_relation", err.Error())
+	case errors.Is(err, catalog.ErrRelationCycle):
+		problem(writer, http.StatusConflict, "relation_cycle", err.Error())
 	case errors.Is(err, context.Canceled):
 		problem(writer, http.StatusRequestTimeout, "cancelled", "Request cancelled")
 	case errors.Is(err, context.DeadlineExceeded):

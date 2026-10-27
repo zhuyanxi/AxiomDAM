@@ -26,6 +26,10 @@ import (
 const testToken = "local-test-access-key-not-a-production-secret"
 
 func setupServer(t *testing.T) (*httptest.Server, *http.Client) {
+	return setupServerWithConfig(t, nil)
+}
+
+func setupServerWithConfig(t *testing.T, adjust func(*config.Config)) (*httptest.Server, *http.Client) {
 	t.Helper()
 	storage, err := catalog.Open(t.Context(), testutil.Database(t))
 	if err != nil {
@@ -39,6 +43,9 @@ func setupServer(t *testing.T) (*httptest.Server, *http.Client) {
 	}
 	configuration := config.Config{Token: testToken, PublicURL: "http://localhost:8080", DataDir: dataDir,
 		MaxUploadBytes: 1 << 20, Version: "test"}
+	if adjust != nil {
+		adjust(&configuration)
+	}
 	ui := fstest.MapFS{"index.html": {Data: []byte("<!doctype html><title>AxiomDAM</title>")}}
 	handler, err := New(configuration, storage, blobs, ui, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
@@ -48,6 +55,78 @@ func setupServer(t *testing.T) (*httptest.Server, *http.Client) {
 	t.Cleanup(server.Close)
 	jar, _ := cookiejar.New(nil)
 	return server, &http.Client{Jar: jar}
+}
+
+func TestLowStoragePreventsUpload(t *testing.T) {
+	server, client := setupServerWithConfig(t, func(configuration *config.Config) {
+		configuration.MinFreeBytes = 1 << 60
+		configuration.StorageWarnPercent = 85
+	})
+	response := apiRequest(t, client, "GET", server.URL+"/api/storage", nil, true)
+	expectStatus(t, response, http.StatusOK)
+	var capacity struct {
+		State string `json:"state"`
+	}
+	if err := json.NewDecoder(response.Body).Decode(&capacity); err != nil || capacity.State != "critical" {
+		t.Fatalf("missing capacity warning: %+v %v", capacity, err)
+	}
+	expectStatus(t, uploadFile(t, client, server.URL+"/api/assets", "small.txt", []byte("example")), http.StatusInsufficientStorage)
+	page := apiRequest(t, client, "GET", server.URL+"/api/assets", nil, true)
+	expectStatus(t, page, http.StatusOK)
+}
+
+func TestRelationAPIPrivacyAndValidation(t *testing.T) {
+	server, client := setupServer(t)
+	ids := []string{}
+	for _, filename := range []string{"original.txt", "export.txt"} {
+		response := uploadFile(t, client, server.URL+"/api/assets", filename, []byte(filename+" content"))
+		expectStatus(t, response, http.StatusCreated)
+		var imported struct {
+			Asset catalog.Asset `json:"asset"`
+		}
+		if err := json.NewDecoder(response.Body).Decode(&imported); err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, imported.Asset.ID)
+	}
+	source := server.URL + "/api/assets/" + ids[1]
+	target := server.URL + "/api/assets/" + ids[0]
+	expectStatus(t, apiRequest(t, client, "GET", source+"/relations", nil, false), http.StatusUnauthorized)
+	body := map[string]string{"target_id": ids[0], "kind": "derived_from"}
+	response := apiRequest(t, client, "POST", source+"/relations", body, true)
+	expectStatus(t, response, http.StatusCreated)
+	var relation catalog.Relation
+	if err := json.NewDecoder(response.Body).Decode(&relation); err != nil {
+		t.Fatal(err)
+	}
+	response = apiRequest(t, client, "GET", target+"/relations", nil, true)
+	var incoming []catalog.Relation
+	if err := json.NewDecoder(response.Body).Decode(&incoming); err != nil || len(incoming) != 1 || incoming[0].SourceID != ids[1] {
+		t.Fatalf("incoming relation missing: %+v %v", incoming, err)
+	}
+	expectStatus(t, apiRequest(t, client, "POST", source+"/relations", body, true), http.StatusConflict)
+	expectStatus(t, apiRequest(t, client, "POST", target+"/relations", map[string]string{"target_id": ids[1], "kind": "derived_from"}, true), http.StatusConflict)
+	expectStatus(t, apiRequest(t, client, "POST", source+"/relations", map[string]string{"target_id": ids[1], "kind": "used_in"}, true), http.StatusBadRequest)
+	expectStatus(t, apiRequest(t, client, "POST", source+"/relations", map[string]string{"target_id": "invalid", "kind": "used_in"}, true), http.StatusBadRequest)
+	expectStatus(t, apiRequest(t, client, "POST", source+"/relations", map[string]string{"target_id": ids[0], "kind": "unsupported"}, true), http.StatusBadRequest)
+	response = apiRequest(t, client, "POST", source+"/shares", map[string]int{"expires_in_hours": 1}, true)
+	var shared struct {
+		URL string `json:"url"`
+	}
+	if err := json.NewDecoder(response.Body).Decode(&shared); err != nil {
+		t.Fatal(err)
+	}
+	token := shared.URL[strings.LastIndex(shared.URL, "/")+1:]
+	response = apiRequest(t, client, "GET", server.URL+"/api/public/shares/"+token, nil, false)
+	content, err := io.ReadAll(response.Body)
+	if err != nil || bytes.Contains(content, []byte("relations")) || bytes.Contains(content, []byte(ids[0])) {
+		t.Fatal("public share exposed private relation data")
+	}
+	expectStatus(t, apiRequest(t, client, "DELETE", source+"/relations/"+relation.ID, nil, true), http.StatusNoContent)
+	response = apiRequest(t, client, "GET", target+"/relations", nil, true)
+	if err := json.NewDecoder(response.Body).Decode(&incoming); err != nil || len(incoming) != 0 {
+		t.Fatal("deleted relation still visible")
+	}
 }
 
 func apiRequest(t *testing.T, client *http.Client, method, url string, body any, bearer bool) *http.Response {

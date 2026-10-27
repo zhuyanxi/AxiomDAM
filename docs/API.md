@@ -12,6 +12,7 @@ Use `Authorization: Bearer $AXIOMDAM_TOKEN` for CLI integrations. Browser login 
 | GET | `/api/session` | Current session status. |
 | DELETE | `/api/session` | Invalidates the current cookie session. |
 | GET | `/api/library` | Counts, file types, top 60 tags, collections. |
+| GET | `/api/storage` | Authenticated filesystem capacity, free bytes/inodes, usage and warning state. |
 | GET | `/api/assets` | Filtered paginated assets. |
 | POST | `/api/assets` | One multipart `file`; creates or deduplicates an asset. |
 | GET / PATCH / DELETE | `/api/assets/{id}` | Fetch / replace metadata / move to trash. |
@@ -24,6 +25,8 @@ Use `Authorization: Bearer $AXIOMDAM_TOKEN` for CLI integrations. Browser login 
 | POST | `/api/collections` | `{"name":"..."}`. |
 | DELETE | `/api/collections/{id}` | Remove collection; keep its assets. |
 | PUT | `/api/assets/{id}/collections` | Replace membership with `{"collection_ids":["..."]}`. |
+| GET / POST | `/api/assets/{id}/relations` | Incoming/outgoing relationships / add `{"target_id":"...","kind":"derived_from"}`. |
+| DELETE | `/api/assets/{id}/relations/{relation}` | Unlink a relationship from either endpoint without deleting assets. |
 | GET / POST | `/api/assets/{id}/shares` | List shares / create share with `{"expires_in_hours":168}`. |
 | DELETE | `/api/assets/{id}/shares/{share}` | Revoke a share permanently. |
 | GET | `/api/export` | Streaming `application/x-ndjson` metadata snapshot. |
@@ -73,8 +76,18 @@ PATCH replaces the complete editable metadata object. It does not merge omitted 
 
 Titles: 1-240 characters. Description: at most 10000. Up to 30 tags (1-64 characters each, trimmed and deduplicated) and 30 string fields (keys 1-64, values up to 1000). Collection membership is separate, with at most 30 collections per asset. Trashed assets must be restored before editing or adding versions.
 
+## Asset Relationships
+
+Relationships are directed between assets. `export derived_from source` records provenance; `material used_in project` records use in a project file that is itself an asset. There is no separate project entity or graph database. Existing version history and collection membership keep their existing meanings.
+
+Creation requires two distinct active assets. Supported kinds are `derived_from` and `used_in`. The source is the asset ID in the endpoint. Duplicates return `409 relation_exists`; a derivation cycle returns `409 relation_cycle`, including concurrent attempts. Invalid kinds/self-links return `400 invalid_relation`; missing or trashed endpoints return 404. Cycles are prohibited for provenance, not for general `used_in` references.
+
+GET returns both directions, with `id`, `source_id`, `target_id`, `kind`, current source/target titles, deleted flags, and creation time. The owner can navigate either endpoint or unlink it. Soft deletion retains relation history, marked as in trash; restore reactivates the existing endpoint without creating new edges. Explicit offline permanent purge removes all touching edges by foreign-key cascade; the preview reports the number of removed relationships. An edge is a reference to an asset identity, not a version snapshot.
+
+All relationship endpoints require owner authentication. Public shares never return relations or related asset IDs. Metadata export adds each source asset's outgoing `relations` array once, while PostgreSQL backups preserve the complete graph. A link does not copy blob bytes or change deduplication.
+
 ## Sharing And Retention
 
 Creation accepts 1-720 hours and returns `{"share":{...},"url":"..."}`. The URL is shown only once: only the SHA-256 token digest is stored. Sharing snapshots the current immutable version and title. Tokens have 256 bits of entropy. Unknown, expired, revoked, and trashed shares return the same 404. Expired/revoked share metadata is retained for history; the UI lists the latest 100 links.
 
-Trash never deletes originals or versions. It revokes all existing links in the same transaction. Restoring does not reactivate them. There is intentionally no destructive purge or unauthenticated upload API in 0.1.
+Moving to trash never deletes originals or versions. It revokes all existing links in the same transaction; restoring does not reactivate them. There is no HTTP purge API or anonymous upload API. Operators may explicitly purge old trash through the offline `gc` command after verifying a paired backup; see the operations guide. Low filesystem space/inodes causes uploads to return `507 storage_full`; reads remain available.

@@ -21,6 +21,20 @@ export interface Collection {
   count: number;
 }
 
+export type RelationKind = 'derived_from' | 'used_in';
+
+export interface AssetRelation {
+  id: string;
+  source_id: string;
+  target_id: string;
+  kind: RelationKind;
+  source_title: string;
+  target_title: string;
+  source_deleted: boolean;
+  target_deleted: boolean;
+  created_at: string;
+}
+
 export interface Asset {
   id: string;
   title: string;
@@ -53,6 +67,15 @@ export interface Library {
   kinds: Partial<Record<Kind, number>>;
   tags: { name: string; count: number }[];
   collections: Collection[];
+  storage?: StorageCapacity;
+}
+
+export interface StorageCapacity {
+  total_bytes: number;
+  available_bytes: number;
+  used_percent: number;
+  available_inodes: number;
+  state: 'ok' | 'warning' | 'critical';
 }
 
 export interface AssetPage {

@@ -17,6 +17,7 @@ import (
 	"github.com/axiomdam/axiomdam/internal/blobstore"
 	"github.com/axiomdam/axiomdam/internal/catalog"
 	"github.com/axiomdam/axiomdam/internal/config"
+	"github.com/axiomdam/axiomdam/internal/datalock"
 	"github.com/axiomdam/axiomdam/internal/httpapi"
 	"github.com/axiomdam/axiomdam/web"
 	"github.com/joho/godotenv"
@@ -45,14 +46,17 @@ func run(arguments []string, output io.Writer) error {
 		_, err := fmt.Fprintln(output, "AxiomDAM "+version)
 		return err
 	case "help", "--help", "-h":
-		_, err := fmt.Fprintln(output, "Usage: axiomdam [serve|init|version|healthcheck]\n\ninit --port 8080 --database-port 54328 --path .env\nConfiguration: .env and environment variables (environment takes precedence)")
+		_, err := fmt.Fprintln(output, "Usage: axiomdam [serve|init|version|healthcheck|gc]\n\ninit --port 8080 --database-port 54328 --path .env\ngc [--purge-trash-after 720h] [--delete --backup-confirmed]\nGC is offline and defaults to dry-run.\nConfiguration: .env and environment variables (environment takes precedence)")
 		return err
-	case "serve", "healthcheck":
-		if len(arguments) != 0 {
+	case "serve", "healthcheck", "gc":
+		if len(arguments) != 0 && command != "gc" {
 			return errors.New("unexpected arguments; run axiomdam --help")
 		}
 		if err := godotenv.Load(); err != nil && !os.IsNotExist(err) {
 			return errors.New("could not parse local .env configuration")
+		}
+		if command == "gc" {
+			return collectGarbage(arguments, output)
 		}
 		if command == "healthcheck" {
 			return healthcheck()
@@ -68,16 +72,37 @@ func serve() error {
 	if err != nil {
 		return err
 	}
+	lock, err := datalock.Acquire(configuration.DataDir)
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
 	startup, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
 	storage, err := catalog.Open(startup, configuration.DatabaseURL)
-	cancel()
 	if err != nil {
 		return fmt.Errorf("connect to database: %w", err)
 	}
 	defer storage.Close()
+	release, err := storage.AcquireLease(startup)
+	if err != nil {
+		return err
+	}
+	defer release()
 	blobs, err := blobstore.New(filepath.Join(configuration.DataDir, "blobs"))
 	if err != nil {
 		return fmt.Errorf("open Perkeep storage: %w", err)
+	}
+	identity, err := storage.Identity(startup)
+	if err != nil {
+		return err
+	}
+	roots, err := storage.BlobRoots(startup)
+	if err != nil {
+		return err
+	}
+	if err := blobs.Bind(startup, identity, roots, true); err != nil {
+		return err
 	}
 	assets, err := web.Assets()
 	if err != nil {

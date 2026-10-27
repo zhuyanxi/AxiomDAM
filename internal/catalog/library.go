@@ -193,7 +193,8 @@ func (storage *Store) Export(ctx context.Context, destination io.Writer) error {
 	rows, err := transaction.Query(ctx, `SELECT jsonb_build_object(
         'asset', to_jsonb(a)-'search_document',
         'versions', (SELECT jsonb_agg(v ORDER BY v.number) FROM versions v WHERE v.asset_id=a.id),
-        'collection_ids', COALESCE((SELECT jsonb_agg(ac.collection_id) FROM asset_collections ac WHERE ac.asset_id=a.id), '[]')
+		'collection_ids', COALESCE((SELECT jsonb_agg(ac.collection_id) FROM asset_collections ac WHERE ac.asset_id=a.id), '[]'),
+		'relations', COALESCE((SELECT jsonb_agg(r ORDER BY r.id) FROM asset_relations r WHERE r.source_id=a.id), '[]')
     ) FROM assets a ORDER BY a.id`)
 	if err != nil {
 		return err

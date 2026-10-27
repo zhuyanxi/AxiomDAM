@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const require = createRequire(path.join(root, 'web/package.json'));
 const { parse } = require('dotenv');
-const configuration = { ...parse(await readFile(path.join(root, '.env'), 'utf8')), ...process.env };
+const configuration = { ...parse(await readFile(path.join(root, '.env'), 'utf8').catch(() => '')), ...process.env };
 const sourceURL = configuration.AXIOMDAM_PUBLIC_URL;
 if (!sourceURL || !['localhost', '127.0.0.1'].includes(new URL(sourceURL).hostname)) throw new Error('Restore drills require a local Compose installation');
 if (!configuration.AXIOMDAM_TOKEN) throw new Error('Access key is required');
@@ -23,6 +23,7 @@ const digest = createHash('sha256').update(content).digest('hex');
 let sourceStopped = false;
 let sourceDatabase;
 let assetID;
+let relatedID;
 let collectionID;
 
 function docker(arguments_, extra = {}) {
@@ -52,6 +53,11 @@ try {
   const collection = await (await request(sourceURL, '/api/collections', json('POST', { name: `Recovery ${suffix}` }))).json();
   collectionID = collection.id;
   await request(sourceURL, `/api/assets/${assetID}/collections`, json('PUT', { collection_ids: [collectionID] }));
+  const projectBody = new FormData();
+  projectBody.set('file', new File([`Recovery project ${suffix}\n`], `Project-${suffix}.txt`, { type: 'text/plain' }));
+  const projectAsset = await (await request(sourceURL, '/api/assets', { method: 'POST', body: projectBody })).json();
+  relatedID = projectAsset.asset.id;
+  await request(sourceURL, `/api/assets/${assetID}/relations`, json('POST', { target_id: relatedID, kind: 'used_in' }));
   const shared = await (await request(sourceURL, `/api/assets/${assetID}/shares`, json('POST', { expires_in_hours: 1 }))).json();
   const shareToken = new URL(shared.url).pathname.split('/').at(-1);
   const before = await (await request(sourceURL, '/api/library')).json();
@@ -89,6 +95,8 @@ try {
   }
   const asset = await (await request(restoredURL, `/api/assets/${assetID}`)).json();
   if (asset.fields.drill !== suffix || !asset.tags.includes('restore-drill') || !asset.collections.some((item) => item.id === collectionID)) throw new Error('Restored metadata or relations do not match');
+  const relations = await (await request(restoredURL, `/api/assets/${assetID}/relations`)).json();
+  if (!relations.some((relation) => relation.source_id === assetID && relation.target_id === relatedID && relation.kind === 'used_in')) throw new Error('Restored asset relationship does not match');
   const original = Buffer.from(await (await request(restoredURL, `/api/assets/${assetID}/file`)).arrayBuffer());
   if (createHash('sha256').update(original).digest('hex') !== digest) throw new Error('Restored original checksum mismatch');
   const resolved = await (await request(restoredURL, `/api/public/shares/${shareToken}`)).json();
@@ -97,6 +105,7 @@ try {
 } finally {
   if (sourceStopped) docker(['compose', 'start', '--wait', 'app', 'web']);
   if (assetID) await request(sourceURL, `/api/assets/${assetID}`, { method: 'DELETE' }).catch(() => undefined);
+  if (relatedID) await request(sourceURL, `/api/assets/${relatedID}`, { method: 'DELETE' }).catch(() => undefined);
   if (collectionID) await request(sourceURL, `/api/collections/${collectionID}`, { method: 'DELETE' }).catch(() => undefined);
   if (sourceDatabase) {
     try { docker(['exec', sourceDatabase, 'rm', '-f', dump]); }

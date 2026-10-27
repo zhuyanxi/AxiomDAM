@@ -11,15 +11,17 @@ import (
 )
 
 type Config struct {
-	Addr              string
-	DatabaseURL       string
-	DataDir           string
-	PublicURL         string
-	Token             string
-	MaxUploadBytes    int64
-	SecureCookies     bool
-	TrustProxyHeaders bool
-	Version           string
+	Addr               string
+	DatabaseURL        string
+	DataDir            string
+	PublicURL          string
+	Token              string
+	MaxUploadBytes     int64
+	SecureCookies      bool
+	TrustProxyHeaders  bool
+	MinFreeBytes       uint64
+	StorageWarnPercent int
+	Version            string
 }
 
 func Load(version string) (Config, error) {
@@ -63,6 +65,16 @@ func Load(version string) (Config, error) {
 		return Config{}, errors.New("AXIOMDAM_MAX_UPLOAD_MB must be between 1 and 2048")
 	}
 	configuration.MaxUploadBytes = megabytes << 20
+	minimum, err := strconv.ParseUint(value("AXIOMDAM_MIN_FREE_MB", "1024"), 10, 64)
+	if err != nil || minimum < 64 || minimum > 1048576 {
+		return Config{}, errors.New("AXIOMDAM_MIN_FREE_MB must be between 64 and 1048576")
+	}
+	configuration.MinFreeBytes = minimum << 20
+	warning, err := strconv.Atoi(value("AXIOMDAM_STORAGE_WARN_PERCENT", "85"))
+	if err != nil || warning < 50 || warning > 99 {
+		return Config{}, errors.New("AXIOMDAM_STORAGE_WARN_PERCENT must be between 50 and 99")
+	}
+	configuration.StorageWarnPercent = warning
 	return configuration, nil
 }
 

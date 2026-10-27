@@ -11,8 +11,10 @@ A self-hosted creative asset library. Your originals stay in an official Perkeep
 - Search across titles, filenames, descriptions, and tags; type, tag, collection, and date filters.
 - EXIF-oriented JPEG/PNG/GIF/WebP thumbnails. Video and audio playback for browser-supported formats.
 - Immutable version history, original downloads with HTTP Range, and version restoration.
+- Directed `derived_from` and `used_in` asset relationships with incoming/outgoing navigation and provenance cycle protection.
 - Expiring, revocable share links pinned to a specific version and title.
 - Recoverable trash; trashing permanently revokes existing share links.
+- Filesystem capacity warnings and offline, dry-run-first garbage collection with explicit trash retention.
 - Private owner login, HttpOnly sessions, CSRF protection, bounded uploads, rate limits, and metadata export.
 
 This is a **single-owner, single-instance** product. It does not implement collaboration, arbitrary filesystem watching, AI analysis, cloud importers, Adobe plugins, S3 storage, or graph databases. Perkeep's official storage libraries are embedded; a separate Perkeep daemon is not required. Postgres is the authoritative search index. Unsupported formats are preserved as downloadable originals, not converted into misleading previews.
@@ -29,7 +31,7 @@ docker compose up -d --wait
 
 `make init` creates the private `.env` after building the images, running the initializer as your current host user so the file remains yours. To build only, run `make docker-images VERSION=0.1.0`.
 
-Open `http://localhost:8080`. The access key is `AXIOMDAM_TOKEN` in the generated `.env`. This file is private (`0600`), ignored by Git and Docker, and is never overwritten by `init`. Do not publish it. Choose another port with `./bin/axiomdam init --port 8188` before initialization.
+Open `http://localhost:8080`. The access key is `AXIOMDAM_TOKEN` in the generated `.env`. This file is private (`0600`), ignored by Git and Docker, and is never overwritten by `init`. Do not publish it. Choose other ports with `make init PORT=8188 DB_PORT=54330` instead of `make init` before initialization; no local Go binary is required.
 
 For a downloaded release binary, run `./axiomdam init` and `docker compose up -d db --wait`, then `./axiomdam serve`. No Node.js is needed: the frontend is embedded in the binary. Keep the generated `.env` in the working directory, or supply environment variables directly.
 
@@ -55,7 +57,7 @@ Postgres integration tests create isolated temporary schemas and require permiss
 
 For browser acceptance tests, first run `make dev-up`; the test browser uses the same-origin Nginx frontend and its `/api` proxy. For native backend development, `docker compose up -d db --wait` and `./bin/axiomdam serve` still expose the embedded frontend.
 
-The optional restore drill requires the local Compose installation and briefly stops application writes. It creates an isolated disposable project, verifies restored metadata, relations, share state, and original SHA-256, then removes only its own containers and volumes. Its fixture is moved to trash in the source library.
+The optional restore drill requires the local Compose installation and briefly stops application writes. It creates an isolated disposable project, verifies restored metadata, asset relationships, share state, and original SHA-256, then removes only its own containers and volumes. Its two fixtures are moved to trash in the source library. Run it on an acceptance deployment to avoid adding test data to a personal library.
 
 ## Configuration
 
@@ -67,6 +69,8 @@ The optional restore drill requires the local Compose installation and briefly s
 | `AXIOMDAM_ADDR` | `127.0.0.1:8080`; Compose binds internally to `0.0.0.0:8080`. |
 | `AXIOMDAM_DATA_DIR` | `./data`; Compose uses a persistent `/data` volume. |
 | `AXIOMDAM_MAX_UPLOAD_MB` | `512`; configurable from 1 to 2048. |
+| `AXIOMDAM_MIN_FREE_MB` | `1024`; free-space floor plus staged/CAS copies of two concurrent uploads, configurable from 64 to 1048576. |
+| `AXIOMDAM_STORAGE_WARN_PERCENT` | `85`; usage warning threshold, configurable from 50 to 99. |
 | `AXIOMDAM_PORT` | Compose host port, `8080`. Bound to loopback only. |
 | `POSTGRES_PORT` | Compose local Postgres port, `54328`. Bound to loopback only. |
 | `AXIOMDAM_VERSION` | Compose image tag, `0.1.0`. |

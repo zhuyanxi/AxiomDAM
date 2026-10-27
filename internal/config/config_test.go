@@ -23,6 +23,16 @@ func TestReleaseConfiguration(t *testing.T) {
 		t.Fatal("invalid trusted proxy configuration accepted")
 	}
 	t.Setenv("AXIOMDAM_TRUST_PROXY_HEADERS", "false")
+	t.Setenv("AXIOMDAM_MIN_FREE_MB", "32")
+	if _, err := Load("test"); err == nil {
+		t.Fatal("unsafe storage reserve accepted")
+	}
+	t.Setenv("AXIOMDAM_MIN_FREE_MB", "1024")
+	t.Setenv("AXIOMDAM_STORAGE_WARN_PERCENT", "101")
+	if _, err := Load("test"); err == nil {
+		t.Fatal("invalid storage threshold accepted")
+	}
+	t.Setenv("AXIOMDAM_STORAGE_WARN_PERCENT", "85")
 	for _, origin := range []string{"http://assets.example.com", "https://assets.example.com/path", "https://user:password@assets.example.com", "javascript:alert(1)"} {
 		t.Setenv("AXIOMDAM_PUBLIC_URL", origin)
 		if _, err := Load("test"); err == nil {

@@ -25,6 +25,15 @@ func (server *Server) upload(writer http.ResponseWriter, request *http.Request) 
 		problem(writer, http.StatusTooManyRequests, "upload_busy", "Two uploads are already running. Try again shortly")
 		return
 	}
+	capacity, err := server.capacity()
+	if err != nil {
+		problem(writer, http.StatusServiceUnavailable, "storage_unavailable", "Storage capacity could not be checked")
+		return
+	}
+	if capacity.State == "critical" {
+		problem(writer, http.StatusInsufficientStorage, "storage_full", "Storage reserve is low; free space or run verified offline cleanup before uploading")
+		return
+	}
 	collectionID := request.URL.Query().Get("collection_id")
 	if collectionID != "" && !uuidPattern.MatchString(collectionID) {
 		problem(writer, http.StatusBadRequest, "invalid_id", "Invalid collection identifier")

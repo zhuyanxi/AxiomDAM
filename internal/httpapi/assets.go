@@ -8,6 +8,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/axiomdam/axiomdam/internal/blobstore"
 	"github.com/axiomdam/axiomdam/internal/catalog"
 )
 
@@ -17,7 +18,15 @@ func (server *Server) library(writer http.ResponseWriter, request *http.Request)
 		server.failure(writer, err)
 		return
 	}
-	respond(writer, http.StatusOK, library)
+	capacity, err := server.capacity()
+	if err != nil {
+		server.failure(writer, err)
+		return
+	}
+	respond(writer, http.StatusOK, struct {
+		catalog.Library
+		Storage blobstore.Capacity `json:"storage"`
+	}{Library: library, Storage: capacity})
 }
 
 func (server *Server) listAssets(writer http.ResponseWriter, request *http.Request) {

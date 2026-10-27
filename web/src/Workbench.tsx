@@ -4,7 +4,7 @@ import { api } from './api';
 import { AssetGrid } from './AssetGrid';
 import { Inspector } from './Inspector';
 import { errorMessage, filterQuery, formatBytes, metadataOf } from './lib';
-import type { Asset, AssetPage, Collection, Filters, Kind, Library, Section, Session } from './types';
+import type { Asset, AssetPage, Collection, Filters, Kind, Library, Section, Session, StorageCapacity } from './types';
 import { Brand, Confirm, IconButton, Modal, TypeIcon } from './ui';
 import { UploadDialog } from './UploadDialog';
 
@@ -22,6 +22,7 @@ export function Workbench({ session, onSignOut }: { session: Session; onSignOut:
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [libraryError, setLibraryError] = useState('');
+  const [storageError, setStorageError] = useState('');
   const [mode, setMode] = useState<'grid' | 'list'>('grid');
   const [selected, setSelected] = useState<Asset | null>(null);
   const [selectedIDs, setSelectedIDs] = useState<Set<string>>(new Set());
@@ -61,6 +62,15 @@ export function Workbench({ session, onSignOut }: { session: Session; onSignOut:
       .catch((failure: unknown) => { if (!controller.signal.aborted) setLibraryError(errorMessage(failure)); });
     return () => controller.abort();
   }, [revision]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const check = () => api<StorageCapacity>('/api/storage', { signal: controller.signal })
+      .then((storage) => { setStorageError(''); setLibrary((previous) => ({ ...previous, storage })); })
+      .catch((failure: unknown) => { if (!controller.signal.aborted) setStorageError(errorMessage(failure)); });
+    const timer = window.setInterval(() => void check(), 60_000);
+    return () => { window.clearInterval(timer); controller.abort(); };
+  }, []);
 
   useEffect(() => {
     if (!toast) return;
@@ -158,6 +168,8 @@ export function Workbench({ session, onSignOut }: { session: Session; onSignOut:
         {dateOpen && <div className="date-filters"><SlidersHorizontal size={16} /><label>From<input type="date" aria-label="Imported from" value={filters.after} max={filters.before || undefined} onChange={(event) => change({ after: event.target.value })} /></label><label>To<input type="date" aria-label="Imported to" value={filters.before} min={filters.after || undefined} onChange={(event) => change({ before: event.target.value })} /></label><button className="text-button" onClick={() => change({ after: '', before: '' })}>Reset</button></div>}
         {selectedIDs.size > 0 && <div className="selection-toolbar"><IconButton title="Clear selection" onClick={() => setSelectedIDs(new Set())}><X size={16} /></IconButton><strong>{selectedIDs.size} selected</strong><div className="selection-actions">{filters.section === 'trash' ? <button className="button compact" onClick={() => void run(() => bulk('restore'))}><RotateCcw size={15} />Restore</button> : <><button className="button compact" aria-label="Add to collection" disabled={!library.collections.length} onClick={() => { setCollectionTarget(library.collections[0]?.id ?? ''); setCollectionError(''); setBulkCollection(true); }}><FolderPlus size={15} /><span>Add to collection</span></button><IconButton title="Move selected to trash" onClick={() => setBulkTrash(true)}><Trash2 size={17} /></IconButton></>}</div></div>}
         {libraryError && <div className="error-banner" role="alert"><CircleAlert size={17} /><span>{libraryError}</span><button className="text-button" onClick={() => refresh()}>Retry</button></div>}
+        {storageError && <div className="error-banner" role="alert"><HardDrive size={17} /><span>Storage status unavailable: {storageError}</span></div>}
+        {library.storage && library.storage.state !== 'ok' && <div className="error-banner storage-warning" role="alert"><HardDrive size={17} /><span>Storage {library.storage.state === 'critical' ? 'critical' : 'warning'}: {formatBytes(library.storage.available_bytes)} available, {library.storage.used_percent.toFixed(1)}% used.{library.storage.state === 'critical' ? ' New uploads are paused.' : ''}</span></div>}
         <div className={`asset-results ${loading ? 'is-loading' : ''}`} aria-busy={loading}>
           {error ? <div className="empty-state"><CircleAlert size={36} strokeWidth={1.4} /><h2>Library unavailable</h2><p>{error}</p><button className="button" onClick={() => refresh()}><RotateCcw size={16} />Retry</button></div>
             : loading && page.items.length === 0 ? <div className="asset-grid skeleton-grid" aria-label="Loading assets">{Array.from({ length: 8 }, (_, index) => <div className="skeleton-card" key={index}><div /><span /><small /></div>)}</div>
@@ -169,7 +181,7 @@ export function Workbench({ session, onSignOut }: { session: Session; onSignOut:
       </div>
       {dragging && <div className="drop-overlay"><div><CloudUpload size={52} strokeWidth={1.3} /><h2>Drop assets here</h2></div></div>}
     </main>
-    {selected && <Inspector key={selected.id} asset={selected} library={library} maxBytes={session.max_upload_bytes} onClose={() => setSelected(null)} onChanged={refresh} notify={notify} />}
+    {selected && <Inspector key={selected.id} asset={selected} library={library} maxBytes={session.max_upload_bytes} onClose={() => setSelected(null)} onChanged={refresh} onOpen={setSelected} notify={notify} />}
     {uploadFiles !== null && <UploadDialog initialFiles={uploadFiles} collectionID={filters.collection} maxBytes={session.max_upload_bytes} onClose={() => setUploadFiles(null)} onComplete={() => refresh()} />}
     {newCollection && <Modal title="New collection" onClose={() => setNewCollection(false)} dismissible={!collectionBusy}>
       <form onSubmit={async (event) => { event.preventDefault(); setCollectionBusy(true); setCollectionError(''); try {
@@ -180,7 +192,7 @@ export function Workbench({ session, onSignOut }: { session: Session; onSignOut:
     {deleteCollection && activeCollection && <Confirm title="Delete collection?" message={`Delete "${activeCollection.name}"? Assets will stay in your library.`} action="Delete collection" onClose={() => setDeleteCollection(false)} onConfirm={async () => { await api(`/api/collections/${activeCollection.id}`, { method: 'DELETE' }); navigate('all'); refresh(); notify('Collection deleted'); }} />}
     {bulkTrash && <Confirm title="Move selected assets to trash?" message="Shared links for these assets will be revoked. Originals and version history will be retained." action="Move to trash" onClose={() => setBulkTrash(false)} onConfirm={() => bulk('trash')} />}
     {bulkCollection && <Modal title="Add to collection" onClose={() => setBulkCollection(false)} dismissible={!collectionBusy}><form onSubmit={async (event) => { event.preventDefault(); setCollectionBusy(true); setCollectionError(''); try { await bulk('collection'); setBulkCollection(false); } catch (failure) { setCollectionError(errorMessage(failure)); } finally { setCollectionBusy(false); } }}><div className="modal-body"><label>Collection<select value={collectionTarget} onChange={(event) => setCollectionTarget(event.target.value)} required>{library.collections.map((collection) => <option key={collection.id} value={collection.id}>{collection.name}</option>)}</select></label>{collectionError && <p role="alert" className="inline-error">{collectionError}</p>}</div><footer className="modal-footer"><button type="button" className="button" onClick={() => setBulkCollection(false)} disabled={collectionBusy}>Cancel</button><button className="button primary" disabled={collectionBusy}><FolderPlus size={16} />Add assets</button></footer></form></Modal>}
-    {settingsOpen && <Modal title="Library settings" onClose={() => setSettingsOpen(false)}><div className="modal-body settings-body"><dl><dt>Version</dt><dd className="mono">{session.version}</dd><dt>Assets</dt><dd>{library.asset_count}</dd><dt>Originals</dt><dd>{library.version_count}</dd><dt>Original size</dt><dd>{formatBytes(library.original_bytes)}</dd><dt>Upload limit</dt><dd>{formatBytes(session.max_upload_bytes)}</dd></dl><a href="/api/export" className="button"><Download size={16} />Export metadata</a></div><footer className="modal-footer"><button className="button" onClick={() => void run(async () => { await api('/api/session', { method: 'DELETE' }); onSignOut(); })}><LogOut size={16} />Sign out</button><button className="button primary" onClick={() => setSettingsOpen(false)}>Done</button></footer></Modal>}
+    {settingsOpen && <Modal title="Library settings" onClose={() => setSettingsOpen(false)}><div className="modal-body settings-body"><dl><dt>Version</dt><dd className="mono">{session.version}</dd><dt>Assets</dt><dd>{library.asset_count}</dd><dt>Originals</dt><dd>{library.version_count}</dd><dt>Original size</dt><dd>{formatBytes(library.original_bytes)}</dd><dt>Upload limit</dt><dd>{formatBytes(session.max_upload_bytes)}</dd>{library.storage && <><dt>Disk available</dt><dd>{formatBytes(library.storage.available_bytes)}</dd><dt>Disk usage</dt><dd>{library.storage.used_percent.toFixed(1)}%</dd><dt>Storage status</dt><dd>{library.storage.state}</dd></>}</dl><a href="/api/export" className="button"><Download size={16} />Export metadata</a></div><footer className="modal-footer"><button className="button" onClick={() => void run(async () => { await api('/api/session', { method: 'DELETE' }); onSignOut(); })}><LogOut size={16} />Sign out</button><button className="button primary" onClick={() => setSettingsOpen(false)}>Done</button></footer></Modal>}
     {toast && <div className={`toast ${toast.error ? 'toast-error' : ''}`} role="status">{toast.error ? <CircleAlert size={18} /> : <Check size={18} />}<span>{toast.message}</span><IconButton title="Dismiss notification" onClick={() => setToast(null)}><X size={15} /></IconButton></div>}
   </div>;
 }

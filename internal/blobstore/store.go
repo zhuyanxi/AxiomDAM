@@ -5,9 +5,12 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"hash"
 	"io"
 	"os"
+	"path/filepath"
+	"strings"
 
 	"perkeep.org/pkg/blob"
 	"perkeep.org/pkg/blobserver/localdisk"
@@ -22,6 +25,7 @@ type File struct {
 
 type Store struct {
 	disk *localdisk.DiskStorage
+	root string
 }
 
 func New(root string) (*Store, error) {
@@ -32,7 +36,46 @@ func New(root string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Store{disk: disk}, nil
+	return &Store{disk: disk, root: root}, nil
+}
+
+func (storage *Store) Bind(ctx context.Context, identity string, roots []string, initialize bool) error {
+	path := filepath.Join(storage.root, ".axiomdam-catalog")
+	content, err := os.ReadFile(path)
+	if err == nil {
+		if strings.TrimSpace(string(content)) != identity {
+			return errors.New("data volume belongs to a different catalog")
+		}
+		return nil
+	}
+	if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if !initialize {
+		return errors.New("data volume is not bound; start the application once with the correct catalog before maintenance")
+	}
+	hasContent := false
+	err = storage.disk.ListBlobRefs(ctx, func(blob.Ref) error { hasContent = true; return io.EOF })
+	if err != nil && !errors.Is(err, io.EOF) {
+		return err
+	}
+	if hasContent && len(roots) == 0 {
+		return errors.New("cannot bind a nonempty data volume to an empty catalog")
+	}
+	for _, root := range roots {
+		reader, err := storage.Open(ctx, root)
+		if err != nil {
+			return fmt.Errorf("catalog file is missing from this volume: %w", err)
+		}
+		reader.Close()
+	}
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		return err
+	}
+	_, writeError := fmt.Fprintln(file, identity)
+	syncError := file.Sync()
+	return errors.Join(writeError, syncError, file.Close())
 }
 
 func (storage *Store) Put(ctx context.Context, source io.Reader) (File, error) {

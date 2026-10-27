@@ -1,16 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, Copy, Download, ExternalLink, Link, Plus, RotateCcw, Save, Star, Trash2, Upload, X } from 'lucide-react';
 import { api, uploadAsset } from './api';
+import { RelationsPanel } from './RelationsPanel';
 import { errorMessage, fileURL, formatBytes, formatDate, metadataOf, thumbnailURL } from './lib';
 import type { Asset, Library, Metadata, Share, Version } from './types';
 import { Confirm, IconButton, Modal, Preview } from './ui';
 
 interface Field { id: string; key: string; value: string }
 
-export function Inspector({ asset, library, maxBytes, onClose, onChanged, notify }: {
-  asset: Asset; library: Library; maxBytes: number; onClose: () => void; onChanged: (asset?: Asset) => void; notify: (message: string) => void;
+export function Inspector({ asset, library, maxBytes, onClose, onChanged, onOpen, notify }: {
+  asset: Asset; library: Library; maxBytes: number; onClose: () => void; onChanged: (asset?: Asset) => void; onOpen: (asset: Asset) => void; notify: (message: string) => void;
 }) {
-  const [tab, setTab] = useState<'details' | 'versions' | 'sharing'>('details');
+  const [tab, setTab] = useState<'details' | 'versions' | 'relations' | 'sharing'>('details');
   const [draft, setDraft] = useState<Metadata>(metadataOf(asset));
   const [fields, setFields] = useState<Field[]>([]);
   const [collections, setCollections] = useState<string[]>([]);
@@ -113,7 +114,7 @@ export function Inspector({ asset, library, maxBytes, onClose, onChanged, notify
         <div className="detail-heading"><div><span className="eyebrow">{asset.current_version.kind} / v{asset.current_version.number}</span><h3 title={asset.title}>{asset.title}</h3></div>
           <a className="icon-button" title="Download original" aria-label="Download original" href={fileURL(asset, true)}><Download size={19} /></a></div>
         {trashed && <div className="trash-banner"><Trash2 size={16} /><span>In trash</span><button className="text-button" disabled={busy} onClick={() => void action(async () => { onChanged(await api<Asset>(`${resource}/restore`, { method: 'POST' })); notify('Asset restored'); })}><RotateCcw size={15} />Restore</button></div>}
-        <div className="detail-tabs" role="tablist" aria-label="Asset views">{(['details', 'versions', 'sharing'] as const).map((name) => <button key={name} role="tab" aria-selected={tab === name} aria-controls={`panel-${name}`} id={`tab-${name}`} onClick={() => setTab(name)}>{name === 'details' ? 'Details' : name === 'versions' ? `Versions${versions.length ? ` (${versions.length})` : ''}` : 'Sharing'}</button>)}</div>
+        <div className="detail-tabs" role="tablist" aria-label="Asset views">{(['details', 'versions', 'relations', 'sharing'] as const).map((name) => <button key={name} role="tab" aria-selected={tab === name} aria-controls={`panel-${name}`} id={`tab-${name}`} onClick={() => setTab(name)}>{name === 'details' ? 'Details' : name === 'versions' ? `Versions${versions.length ? ` (${versions.length})` : ''}` : name === 'relations' ? 'Relations' : 'Sharing'}</button>)}</div>
         {error && <div className="detail-error inline-error" role="alert">{error}</div>}
         <section className="detail-panel" role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`}>
           {tab === 'details' && <form id="metadata-form" onSubmit={(event) => { event.preventDefault(); void action(save); }}>
@@ -143,6 +144,10 @@ export function Inspector({ asset, library, maxBytes, onClose, onChanged, notify
               {version.id !== asset.current_version.id && <IconButton title={`Make version ${version.number} current`} disabled={busy || trashed} onClick={() => void action(async () => { onChanged(await api<Asset>(`${resource}/current-version`, { method: 'PUT', body: JSON.stringify({ version_id: version.id }) })); notify(`Version ${version.number} restored`); })}><RotateCcw size={16} /></IconButton>}
             </div></li>)}</ol>
           </>}
+          {tab === 'relations' && <RelationsPanel asset={asset} onOpen={(next) => {
+            if (changed) { setError('Save your changes before opening another asset'); return; }
+            onOpen(next);
+          }} onChanged={() => onChanged()} notify={notify} />}
           {tab === 'sharing' && <>
             <div className="section-heading"><h4>Create link</h4><span className="subtle-label">Version {asset.current_version.number}</span></div>
             <div className="share-create"><label>Expires in<select value={expiry} disabled={busy || trashed} onChange={(event) => setExpiry(event.target.value)}><option value="1">1 hour</option><option value="24">1 day</option><option value="168">7 days</option><option value="720">30 days</option></select></label><button className="button primary" disabled={busy || trashed} onClick={() => void action(async () => {

@@ -52,6 +52,81 @@ async function cleanup(request: APIRequestContext, ids: string[], collectionID?:
   if (collectionID) await request.delete(`/api/collections/${collectionID}`, { headers: authorization }).catch(() => undefined);
 }
 
+test('storage capacity warning and settings remain accessible', async ({ page }, testInfo) => {
+  await page.route('**/api/library', async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    body.storage = { total_bytes: 1024 ** 3, available_bytes: 100 * 1024 ** 2, used_percent: 90.2, available_inodes: 10000, state: 'critical' };
+    await route.fulfill({ response, json: body });
+  });
+  await signIn(page);
+  await expect(page.getByRole('alert').filter({ hasText: 'Storage critical' })).toBeVisible();
+  await expect(page.getByText(/New uploads are paused/)).toBeVisible();
+  await noOverflow(page);
+  await accessible(page);
+  if (testInfo.project.name === 'mobile') await page.getByRole('button', { name: 'Open navigation', exact: true }).click();
+  await page.getByRole('button', { name: 'Library settings', exact: true }).click();
+  await expect(page.getByText('Disk available', { exact: true })).toBeVisible();
+  await expect(page.getByText('critical', { exact: true })).toBeVisible();
+  await noOverflow(page);
+  await accessible(page);
+  await page.screenshot({ path: testInfo.outputPath('storage-capacity.png'), fullPage: true });
+});
+
+test('asset relationships support both directions, errors and unlinking', async ({ page, request }, testInfo) => {
+  const suffix = randomUUID().slice(0, 8);
+  const sourceTitle = `Relation source ${suffix}`;
+  const exportTitle = `Relation export ${suffix}`;
+  const ids: string[] = [];
+  try {
+    await signIn(page);
+    for (const title of [sourceTitle, exportTitle]) {
+      const content = await picture(page, title);
+      const response = await request.post('/api/assets', { headers: authorization, multipart: {
+        file: { name: `${title}.png`, mimeType: 'image/png', buffer: content },
+      } });
+      expect(response.status()).toBe(201);
+      ids.push((await response.json()).asset.id);
+    }
+    await page.reload();
+    await page.getByRole('searchbox', { name: 'Search assets' }).fill(exportTitle);
+    await page.getByRole('button', { name: `Open ${exportTitle}`, exact: true }).click();
+    await page.getByRole('tab', { name: 'Relations', exact: true }).click();
+    await page.getByRole('searchbox', { name: 'Search assets to relate' }).fill(sourceTitle);
+    await page.getByRole('combobox', { name: 'Target asset', exact: true }).selectOption(ids[0]);
+    await page.getByRole('button', { name: 'Add relationship', exact: true }).click();
+    await expect(page.locator('.relation-list').getByText('Derived from', { exact: true })).toBeVisible();
+    await page.getByRole('combobox', { name: 'Target asset', exact: true }).selectOption(ids[0]);
+    await page.getByRole('button', { name: 'Add relationship', exact: true }).click();
+    await expect(page.getByRole('alert').filter({ hasText: 'This relationship already exists' })).toBeVisible();
+    await page.getByLabel('Relationship', { exact: true }).selectOption('used_in');
+    await page.getByRole('button', { name: 'Add relationship', exact: true }).click();
+    await expect(page.locator('.relation-list').getByText('Used in', { exact: true })).toBeVisible();
+    await noOverflow(page);
+    await accessible(page);
+    await page.screenshot({ path: testInfo.outputPath('relationships.png'), fullPage: true });
+    await page.getByRole('tab', { name: 'Details', exact: true }).click();
+    await page.getByLabel('Description', { exact: true }).fill('Unsaved relationship navigation check');
+    await page.getByRole('tab', { name: 'Relations', exact: true }).click();
+    await page.getByRole('button', { name: `Open related asset ${sourceTitle}`, exact: true }).first().click();
+    await expect(page.getByRole('alert').filter({ hasText: 'Save your changes before opening another asset' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: exportTitle, exact: true })).toBeVisible();
+    await page.getByRole('tab', { name: 'Details', exact: true }).click();
+    await page.getByRole('button', { name: 'Save changes', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Save changes', exact: true })).toBeDisabled();
+    await page.getByRole('tab', { name: 'Relations', exact: true }).click();
+    await page.getByRole('button', { name: `Open related asset ${sourceTitle}`, exact: true }).first().click();
+    await expect(page.getByRole('heading', { name: sourceTitle, exact: true })).toBeVisible();
+    await page.getByRole('tab', { name: 'Relations', exact: true }).click();
+    await expect(page.locator('.relation-list').getByText('Source for', { exact: true })).toBeVisible();
+    await expect(page.locator('.relation-list').getByText('Uses', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: `Remove relationship with ${exportTitle}`, exact: true }).first().click();
+    await expect(page.locator('.relation-list > li')).toHaveCount(1);
+    await page.getByRole('button', { name: `Remove relationship with ${exportTitle}`, exact: true }).click();
+    await expect(page.getByText('No relationships', { exact: true })).toBeVisible();
+  } finally { await cleanup(request, ids); }
+});
+
 test('upload, deduplicate, edit, version, share, revoke, trash and restore', async ({ page, request, browser }, testInfo) => {
   const name = `Studio study ${randomUUID().slice(0, 8)}`;
   const title = `${name} revised`;
