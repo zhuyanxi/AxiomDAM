@@ -1,4 +1,4 @@
-.PHONY: build frontend docker-images init import gc test test-integration test-log-privacy e2e check dev-up dev-down
+.PHONY: build frontend docker-images init import gc test test-integration test-log-privacy e2e check dev-up dev-down desktop-dev desktop-build desktop-bindings desktop-test
 
 VERSION ?= 0.1.0
 IMAGE_PREFIX ?= axiomdam
@@ -38,6 +38,7 @@ import:
 test:
 	npm --prefix web test
 	go test -race ./internal/blobstore ./internal/config ./internal/datalock ./internal/ingest ./internal/media ./cmd/axiomdam
+	cd desktop && go test -race ./...
 
 test-integration:
 	@test -n "$(AXIOMDAM_TEST_DATABASE_URL)" || (printf '%s\n' 'Set AXIOMDAM_TEST_DATABASE_URL first' && exit 1)
@@ -53,6 +54,22 @@ check:
 	@test -z "$$(gofmt -l cmd internal web/embed.go)" || (gofmt -l cmd internal web/embed.go && exit 1)
 	go vet ./cmd/axiomdam ./internal/... ./web
 	npm --prefix web run typecheck
+	cd desktop && go vet ./...
+	npm --prefix desktop/frontend run typecheck
+
+desktop-dev:
+	cd desktop && wails3 dev
+
+desktop-build:
+	npm --prefix desktop/frontend ci
+	npm --prefix desktop/frontend run build
+	cd desktop && wails3 build
+
+desktop-bindings:
+	cd desktop && wails3 generate bindings -ts -d frontend/bindings
+
+desktop-test:
+	cd desktop && go test -race ./...
 
 dev-up: docker-images
 	AXIOMDAM_BACKEND_IMAGE=$(BACKEND_IMAGE) AXIOMDAM_FRONTEND_IMAGE=$(FRONTEND_IMAGE) AXIOMDAM_VERSION=$(VERSION) docker compose up -d --wait

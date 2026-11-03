@@ -53,7 +53,7 @@ function Login({ message, onSignedIn }: { message: string; onSignedIn: (session:
   </main>;
 }
 
-function SharePage({ token }: { token: string }) {
+export function SharePage({ token }: { token: string }) {
   const [share, setShare] = useState<PublicShare | null>(null);
   const [error, setError] = useState('');
   const [revision, setRevision] = useState(0);

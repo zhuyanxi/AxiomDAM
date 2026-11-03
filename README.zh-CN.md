@@ -33,6 +33,10 @@ docker compose up -d --wait
 
 `make init` 会先构建镜像，再以当前宿主机用户运行初始化程序，创建权限受限且归当前用户所有的 `.env`。如只需打包镜像，可运行 `make docker-images VERSION=0.1.0`。
 
+## 桌面 GUI
+
+基于 Wails v3.1.0 的桌面应用复用 Web 工作台，并将 SQLite 素材目录和 Perkeep 原件保存在安装该应用的电脑上；不使用 HTTP API 服务或 PostgreSQL。构建步骤和平台依赖见[桌面端说明](desktop/README.md)。桌面分享预览仅在本机应用库内有效；需要其他设备访问时请使用服务器部署版。
+
 ## 导入本地目录
 
 服务启动后，可先扫描目录，再通过 API 导入文件：

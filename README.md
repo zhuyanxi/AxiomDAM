@@ -33,6 +33,10 @@ docker compose up -d --wait
 
 `make init` creates the private `.env` after building the images, running the initializer as your current host user so the file remains yours. To build only, run `make docker-images VERSION=0.1.0`.
 
+## Desktop GUI
+
+The Wails v3.1.0 desktop app reuses the Web workbench and stores its SQLite catalog and Perkeep blobs on this computer. It does not use the HTTP API service or PostgreSQL. Build/run steps and platform requirements are in [desktop/README.md](desktop/README.md). Desktop share previews are local to that installation; use the server deployment for links accessible on other devices.
+
 ## Import Local Folders
 
 After the stack is running, scan a folder and import its files through the API:
