@@ -71,6 +71,10 @@ func Open(ctx context.Context, path string) (*Store, error) {
 		database.Close()
 		return nil, err
 	}
+	if err := store.installRevisionTriggers(ctx); err != nil {
+		database.Close()
+		return nil, err
+	}
 	return store, nil
 }
 
@@ -122,20 +126,41 @@ func (store *Store) loadIdentity(ctx context.Context) error {
 	err := store.db.QueryRowContext(ctx, "SELECT value FROM metadata WHERE key='library_id'").Scan(&identity)
 	if err == nil {
 		store.identity = identity
-		return nil
-	}
-	if !errors.Is(err, sql.ErrNoRows) {
+	} else if !errors.Is(err, sql.ErrNoRows) {
 		return err
+	} else {
+		identity, err = newID()
+		if err != nil {
+			return err
+		}
+		if _, err := store.db.ExecContext(ctx, "INSERT INTO metadata(key, value) VALUES('library_id', ?)", identity); err != nil {
+			return err
+		}
+		store.identity = identity
 	}
-	identity, err = newID()
-	if err != nil {
-		return err
+	_, err = store.db.ExecContext(ctx, "INSERT OR IGNORE INTO metadata(key, value) VALUES('catalog_revision', '0')")
+	return err
+}
+
+func (store *Store) installRevisionTriggers(ctx context.Context) error {
+	for _, table := range []string{"assets", "versions", "collections", "asset_collections", "shares", "asset_relations"} {
+		for _, operation := range []string{"INSERT", "UPDATE", "DELETE"} {
+			name := "catalog_revision_" + table + "_" + strings.ToLower(operation)
+			statement := fmt.Sprintf(`CREATE TRIGGER IF NOT EXISTS %s AFTER %s ON %s BEGIN
+				UPDATE metadata SET value=CAST(CAST(value AS INTEGER)+1 AS TEXT) WHERE key='catalog_revision';
+			END`, name, operation, table)
+			if _, err := store.db.ExecContext(ctx, statement); err != nil {
+				return fmt.Errorf("install local catalog revision trigger: %w", err)
+			}
+		}
 	}
-	if _, err := store.db.ExecContext(ctx, "INSERT INTO metadata(key, value) VALUES('library_id', ?)", identity); err != nil {
-		return err
-	}
-	store.identity = identity
 	return nil
+}
+
+func (store *Store) Revision(ctx context.Context) (int64, error) {
+	var revision int64
+	err := store.db.QueryRowContext(ctx, "SELECT CAST(value AS INTEGER) FROM metadata WHERE key='catalog_revision'").Scan(&revision)
+	return revision, err
 }
 
 func (store *Store) BlobRoots(ctx context.Context) ([]string, error) {

@@ -125,3 +125,44 @@ func TestSharePinsVersionAndRevocation(t *testing.T) {
 		t.Fatalf("revoked share remained available: %v", err)
 	}
 }
+
+func TestSnapshotPreservesCatalogRevisionAndRestoresAtomically(t *testing.T) {
+	store := testStore(t)
+	ctx := context.Background()
+	initialRevision, err := store.Revision(ctx)
+	if err != nil || initialRevision != 0 {
+		t.Fatalf("new catalog revision should start at zero: %d %v", initialRevision, err)
+	}
+	asset, _, err := store.Ingest(ctx, input("a", "original.png"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	snapshotPath := filepath.Join(t.TempDir(), "catalog.snapshot")
+	snapshotRevision, err := store.Snapshot(ctx, snapshotPath)
+	if err != nil || snapshotRevision == 0 {
+		t.Fatalf("snapshot did not capture a revision: %d %v", snapshotRevision, err)
+	}
+	storedRevision, err := SnapshotRevision(ctx, snapshotPath)
+	if err != nil || storedRevision != snapshotRevision {
+		t.Fatalf("snapshot revision mismatch: live=%d snapshot=%d err=%v", snapshotRevision, storedRevision, err)
+	}
+	_, err = store.Update(ctx, asset.ID, Metadata{Title: "changed after cloud snapshot"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	localRevision, err := store.Revision(ctx)
+	if err != nil || localRevision <= snapshotRevision {
+		t.Fatalf("metadata write did not advance revision: local=%d snapshot=%d err=%v", localRevision, snapshotRevision, err)
+	}
+	if _, err := store.RestoreSnapshot(ctx, snapshotPath, store.Identity()); err != nil {
+		t.Fatal(err)
+	}
+	restored, err := store.Get(ctx, asset.ID)
+	if err != nil || restored.Title != "original" {
+		t.Fatalf("snapshot restore did not atomically restore metadata: %+v %v", restored, err)
+	}
+	restoredRevision, err := store.Revision(ctx)
+	if err != nil || restoredRevision != snapshotRevision {
+		t.Fatalf("restore changed the synced revision: local=%d snapshot=%d err=%v", restoredRevision, snapshotRevision, err)
+	}
+}

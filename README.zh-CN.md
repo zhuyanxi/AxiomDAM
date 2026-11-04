@@ -35,7 +35,7 @@ docker compose up -d --wait
 
 ## 桌面 GUI
 
-基于 Wails v3.1.0 的桌面应用复用 Web 工作台，并将 SQLite 素材目录和 Perkeep 原件保存在安装该应用的电脑上；不使用 HTTP API 服务或 PostgreSQL。构建步骤和平台依赖见[桌面端说明](desktop/README.md)。桌面分享预览仅在本机应用库内有效；需要其他设备访问时请使用服务器部署版。
+基于 Wails v3.1.0 的桌面应用复用 Web 工作台，将 SQLite 素材目录和 Perkeep 原件保存在本机；不使用 HTTP API 服务或 PostgreSQL。可选 AWS S3 同步支持多台桌面端共享目录和内容寻址原件，通过标准 AWS 凭证链授权，并在检测到并发修改时停止覆盖。构建步骤、S3 权限和冲突处理见[桌面端说明](desktop/README.md)。桌面分享预览仅在本机应用库内有效；需要其他设备访问时请使用服务器部署版。
 
 ## 导入本地目录
 

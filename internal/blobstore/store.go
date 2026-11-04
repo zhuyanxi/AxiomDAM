@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"perkeep.org/pkg/blob"
+	"perkeep.org/pkg/blobserver"
 	"perkeep.org/pkg/blobserver/localdisk"
 	"perkeep.org/pkg/schema"
 )
@@ -93,6 +94,33 @@ func (storage *Store) Open(ctx context.Context, reference string) (*schema.FileR
 		return nil, errors.New("invalid Perkeep file reference")
 	}
 	return schema.NewFileReader(ctx, storage.disk, parsed)
+}
+
+func (storage *Store) ListBlobRefs(ctx context.Context, visit func(string) error) error {
+	return storage.disk.ListBlobRefs(ctx, func(reference blob.Ref) error {
+		return visit(reference.String())
+	})
+}
+
+func (storage *Store) FetchBlob(ctx context.Context, reference string) (io.ReadCloser, int64, error) {
+	parsed, valid := blob.Parse(reference)
+	if !valid {
+		return nil, 0, errors.New("invalid Perkeep blob reference")
+	}
+	content, size, err := storage.disk.Fetch(ctx, parsed)
+	if err != nil {
+		return nil, 0, err
+	}
+	return content, int64(size), nil
+}
+
+func (storage *Store) ReceiveBlob(ctx context.Context, reference string, content io.Reader) error {
+	parsed, valid := blob.Parse(reference)
+	if !valid {
+		return errors.New("invalid Perkeep blob reference")
+	}
+	_, err := blobserver.Receive(ctx, storage.disk, parsed, content)
+	return err
 }
 
 type meteredReader struct {

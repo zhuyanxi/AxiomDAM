@@ -137,3 +137,24 @@ func TestDesktopShareRouteServesTheEmbeddedApp(t *testing.T) {
 		t.Fatalf("local share route failed: status=%d", recorder.Code)
 	}
 }
+
+func TestDesktopCloudSyncSettingsRoutes(t *testing.T) {
+	service := testDesktopService(t)
+	loaded := service.Request("GET", "/api/cloud-sync/settings", "")
+	if loaded.Status != http.StatusOK || !strings.Contains(loaded.Body, `"enabled":false`) {
+		t.Fatalf("default sync settings failed: %+v", loaded)
+	}
+	settings := `{"enabled":true,"bucket":"axiomdam-library","region":"us-west-2","prefix":"private/dam","profile":"creator","auto_sync":true}`
+	saved := service.Request("PUT", "/api/cloud-sync/settings", settings)
+	if saved.Status != http.StatusOK || !strings.Contains(saved.Body, `"auto_sync":true`) {
+		t.Fatalf("sync settings save failed: %+v", saved)
+	}
+	status := service.Request("GET", "/api/cloud-sync/status", "")
+	if status.Status != http.StatusOK || !strings.Contains(status.Body, `"enabled":true`) {
+		t.Fatalf("sync status did not reflect saved settings: %+v", status)
+	}
+	invalid := service.Request("PUT", "/api/cloud-sync/settings", `{"enabled":true,"bucket":"Bad Bucket","region":"us-west-2"}`)
+	if invalid.Status != http.StatusBadRequest {
+		t.Fatalf("invalid S3 bucket was accepted: %+v", invalid)
+	}
+}

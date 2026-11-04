@@ -15,6 +15,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/axiomdam/axiomdam/desktop/cloudsync"
 	"github.com/axiomdam/axiomdam/desktop/localstore"
 	"github.com/axiomdam/axiomdam/internal/blobstore"
 )
@@ -30,6 +31,8 @@ type DesktopService struct {
 	maxUploadBytes int64
 	minFreeBytes   uint64
 	warningPercent int
+	cloudSync      *cloudsync.Manager
+	syncCancel     context.CancelFunc
 	uploads        map[string]*pendingUpload
 	uploadsMutex   sync.Mutex
 }
@@ -95,14 +98,24 @@ func NewDesktopService() (*DesktopService, error) {
 		store.Close()
 		return nil, err
 	}
-	return &DesktopService{
+	syncContext, syncCancel := context.WithCancel(context.Background())
+	service := &DesktopService{
 		store: store, blobs: blobs, dataDir: dataDir,
 		maxUploadBytes: 512 << 20, minFreeBytes: 1024 << 20, warningPercent: 85,
-		uploads: make(map[string]*pendingUpload),
-	}, nil
+		uploads:   make(map[string]*pendingUpload),
+		cloudSync: cloudsync.NewDefaultManager(dataDir, store, blobs), syncCancel: syncCancel,
+	}
+	service.cloudSync.StartAutoSync(syncContext)
+	return service, nil
 }
 
 func (service *DesktopService) shutdown() error {
+	if service.syncCancel != nil {
+		service.syncCancel()
+	}
+	if service.cloudSync != nil {
+		service.cloudSync.Wait()
+	}
 	service.uploadsMutex.Lock()
 	uploads := make([]*pendingUpload, 0, len(service.uploads))
 	for id, upload := range service.uploads {
@@ -171,6 +184,63 @@ func (service *DesktopService) Request(method, requestPath, body string) BridgeR
 					return bridgeError(err)
 				}
 				return bridgeResponse(200, page)
+			}
+		}
+	}
+	if len(parts) == 3 && parts[0] == "api" && parts[1] == "cloud-sync" {
+		switch parts[2] {
+		case "settings":
+			if method == "GET" {
+				settings, err := service.cloudSync.Settings()
+				if err != nil {
+					return bridgeError(err)
+				}
+				return bridgeResponse(200, settings)
+			}
+			if method == "PUT" {
+				var settings cloudsync.Settings
+				if err := decodeBridgeBody(body, &settings); err != nil {
+					return bridgeProblem(400, "invalid_json", "Invalid cloud sync settings")
+				}
+				if err := service.cloudSync.SaveSettings(settings); err != nil {
+					return bridgeProblem(400, "invalid_settings", err.Error())
+				}
+				return bridgeResponse(200, settings)
+			}
+		case "status":
+			if method == "GET" {
+				status := service.cloudSync.Status()
+				settings, err := service.cloudSync.Settings()
+				status.Enabled = err == nil && settings.Enabled
+				if err != nil {
+					status.LastError = err.Error()
+				}
+				return bridgeResponse(200, status)
+			}
+		case "test":
+			if method == "POST" {
+				if err := service.cloudSync.TestConnection(ctx); err != nil {
+					return bridgeProblem(502, "cloud_unavailable", err.Error())
+				}
+				return bridgeResponse(200, map[string]bool{"ok": true})
+			}
+		case "run":
+			if method == "POST" {
+				var request struct {
+					Mode           string `json:"mode"`
+					ConfirmReplace bool   `json:"confirm_replace"`
+				}
+				if err := decodeBridgeBody(body, &request); err != nil {
+					return bridgeProblem(400, "invalid_json", "Invalid sync request")
+				}
+				status, err := service.cloudSync.Sync(ctx, request.Mode, request.ConfirmReplace)
+				if err != nil {
+					if status.Conflict {
+						return bridgeResponse(409, map[string]any{"error": map[string]string{"code": "sync_conflict", "message": status.Message}, "status": status})
+					}
+					return bridgeResponse(500, map[string]any{"error": map[string]string{"code": "sync_failed", "message": status.Message}, "status": status})
+				}
+				return bridgeResponse(200, status)
 			}
 		}
 	}
