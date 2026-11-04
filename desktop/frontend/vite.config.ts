@@ -39,5 +39,5 @@ export default defineConfig({
     outDir: resolve(frontendRoot, "dist"),
     emptyOutDir: true,
   },
-  plugins: [react(), wails("./bindings")],
+  plugins: [react(), wails(resolve(frontendRoot, "bindings"))],
 });
