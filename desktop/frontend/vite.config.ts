@@ -1,3 +1,4 @@
+import { writeFileSync } from "node:fs";
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import wails from "@wailsio/runtime/plugins/vite";
@@ -39,5 +40,14 @@ export default defineConfig({
     outDir: resolve(frontendRoot, "dist"),
     emptyOutDir: true,
   },
-  plugins: [react(), wails(resolve(frontendRoot, "bindings"))],
+  plugins: [
+    react(),
+    wails(resolve(frontendRoot, "bindings")),
+    {
+      name: "preserve-go-embed-placeholder",
+      closeBundle() {
+        writeFileSync(resolve(frontendRoot, "dist/.keep"), "keep the go:embed directory present in clean checkouts");
+      },
+    },
+  ],
 });
