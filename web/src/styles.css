@@ -318,8 +318,18 @@ dd { margin: 0; color: #5b646f; overflow-wrap: anywhere; }
 .trash-banner { display: flex; align-items: center; margin: 0 23px 20px; padding: 10px; color: #766039; background: #fbf6ed; border: 1px solid #f1e5cb; border-radius: 5px; gap: 8px; font-size: 11px; }
 .trash-banner .text-button { margin-left: auto; color: #74613e; font-size: 10px; }
 .detail-error { margin: 16px 23px 0; }
-.settings-body dl { margin-bottom: 24px; font-size: 12px; grid-template-columns: 120px minmax(0, 1fr); gap: 17px; }
-.settings-body .button { width: 100%; }
+.settings-modal { width: min(940px, calc(100% - 32px)); max-height: calc(100dvh - 48px); overflow: hidden; }
+.settings-modal .modal-surface { display: flex; flex-direction: column; height: min(720px, calc(100dvh - 48px)); max-height: inherit; min-height: 0; }
+.settings-modal .modal-header, .settings-modal .modal-footer { flex-shrink: 0; }
+.settings-layout { display: grid; grid-template-columns: 160px minmax(0, 1fr); flex: 1; min-height: 0; }
+.settings-tabs { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 18px 12px; border-right: 1px solid var(--line); }
+.settings-tab { display: flex; align-items: center; gap: 9px; width: 100%; min-height: 38px; padding: 8px 10px; border-radius: 5px; color: #5d646c; background: transparent; text-align: left; font-size: 11px; }
+.settings-tab[aria-selected='true'] { color: #40584c; background: #eef3f0; font-weight: 650; }
+.settings-tab:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.settings-panel { min-width: 0; min-height: 0; overflow-y: auto; padding: 24px; scrollbar-width: thin; }
+.settings-metadata dl { margin-bottom: 24px; font-size: 12px; grid-template-columns: 120px minmax(0, 1fr); gap: 17px; }
+.settings-metadata .button { width: 100%; }
+.settings-panel > .cloud-sync-settings { margin: 0; padding: 0; border: 0; }
 .cloud-sync-settings { margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--line); }
 .cloud-sync-heading { margin-bottom: 11px; }
 .cloud-sync-heading h4 { display: flex; align-items: center; gap: 7px; }
@@ -330,7 +340,7 @@ dd { margin: 0; color: #5b646f; overflow-wrap: anywhere; }
 .cloud-sync-fields label { min-width: 0; display: flex; flex-direction: column; gap: 6px; color: #5d646c; font-size: 10px; font-weight: 600; }
 .cloud-sync-fields input:not([type='checkbox']) { width: 100%; height: 34px; font-size: 10px; }
 .cloud-sync-actions { display: flex; flex-wrap: wrap; gap: 7px; margin: 14px 0; }
-.settings-body .cloud-sync-actions .button { width: auto; flex: 1 1 42%; justify-content: center; min-width: 0; padding: 8px; font-size: 10px; }
+.settings-modal .cloud-sync-actions .button { width: auto; flex: 1 1 42%; justify-content: center; min-width: 0; padding: 8px; font-size: 10px; }
 .cloud-sync-success { display: flex; align-items: center; gap: 6px; color: #3c725c !important; font-size: 10px !important; }
 .cloud-sync-last-sync { color: #636a66 !important; font-size: 9px !important; }
 .sync-spinner { animation: loading 1s linear infinite; }
@@ -429,6 +439,13 @@ dd { margin: 0; color: #5b646f; overflow-wrap: anywhere; }
   .modal { max-height: calc(100dvh - 28px); }
   .modal.drawer { max-height: 100dvh; }
   .modal-body { padding: 20px; }
+  .settings-modal { max-height: calc(100dvh - 28px); }
+  .settings-modal .modal-surface { height: min(720px, calc(100dvh - 28px)); }
+  .settings-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .settings-tabs { flex-direction: row; overflow-x: auto; padding: 10px 12px 0; border-right: 0; border-bottom: 1px solid var(--line); }
+  .settings-tab { flex: 1 0 auto; justify-content: center; width: auto; }
+  .settings-panel { padding: 18px; }
+  .settings-modal .cloud-sync-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .cloud-sync-fields { grid-template-columns: minmax(0, 1fr); }
   .drawer { width: min(420px, 100%); }
   .date-filters { gap: 12px; }
@@ -455,6 +472,8 @@ dd { margin: 0; color: #5b646f; overflow-wrap: anywhere; }
   .shared-asset .detail-visual { height: 45dvh; }
 }
 @media (max-width: 380px) {
+  .settings-panel { padding: 14px; }
+  .settings-modal .cloud-sync-fields { grid-template-columns: minmax(0, 1fr); }
   .filter-controls { gap: 4px; }
   .select-control { max-width: 102px; }
   .select-control select { max-width: 73px; }

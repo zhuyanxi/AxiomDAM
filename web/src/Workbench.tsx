@@ -1,5 +1,5 @@
-import { useDeferredValue, useEffect, useRef, useState } from 'react';
-import { ArrowDownWideNarrow, ArrowLeft, ArrowRight, CalendarDays, Check, ChevronRight, CircleAlert, CloudUpload, Download, Folder, FolderPlus, Grid2X2, HardDrive, Images, Link, List, LogOut, Menu, Plus, RotateCcw, Search, Settings2, SlidersHorizontal, Star, Tag, Trash2, Upload, X } from 'lucide-react';
+import { useDeferredValue, useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { ArrowDownWideNarrow, ArrowLeft, ArrowRight, CalendarDays, Check, ChevronRight, CircleAlert, Cloud, CloudUpload, Download, Folder, FolderPlus, Grid2X2, HardDrive, Images, Link, List, LogOut, Menu, Plus, RotateCcw, Search, Settings2, SlidersHorizontal, Star, Tag, Trash2, Upload, X } from 'lucide-react';
 import { api } from './api';
 import { AssetGrid } from './AssetGrid';
 import { CloudSyncSettings } from './CloudSyncSettings';
@@ -12,6 +12,7 @@ import { UploadDialog } from './UploadDialog';
 const initialFilters: Filters = { section: 'all', query: '', kind: '', tag: '', fields: {}, collection: '', sort: 'newest', after: '', before: '' };
 const emptyLibrary: Library = { asset_count: 0, version_count: 0, favorite_count: 0, trash_count: 0, shared_count: 0, original_bytes: 0, kinds: {}, tags: [], field_facets: [], collections: [] };
 const kinds: { id: Kind; label: string }[] = [{ id: 'image', label: 'Images' }, { id: 'video', label: 'Videos' }, { id: 'audio', label: 'Audio' }, { id: 'design', label: 'Design files' }, { id: 'document', label: 'Documents' }, { id: 'archive', label: 'Archives' }, { id: 'other', label: 'Other' }];
+type SettingsTab = 'metadata' | 'cloud';
 
 export function Workbench({ session, onSignOut }: { session: Session; onSignOut: () => void }) {
   const [filters, setFilters] = useState(initialFilters);
@@ -41,9 +42,39 @@ export function Workbench({ session, onSignOut }: { session: Session; onSignOut:
   const [bulkCollection, setBulkCollection] = useState(false);
   const [collectionTarget, setCollectionTarget] = useState('');
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>('metadata');
   const [toast, setToast] = useState<{ message: string; error: boolean } | null>(null);
   const searchInput = useRef<HTMLInputElement>(null);
   const query = filterQuery({ ...filters, query: deferredQuery }, offset);
+  const settingsTabs: SettingsTab[] = import.meta.env.VITE_AXIOMDAM_DESKTOP === 'true' ? ['metadata', 'cloud'] : ['metadata'];
+
+  function handleSettingsTabKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    const currentIndex = Math.max(0, settingsTabs.indexOf(settingsTab));
+    let nextIndex: number;
+    switch (event.key) {
+      case 'ArrowDown':
+      case 'ArrowRight':
+        nextIndex = (currentIndex + 1) % settingsTabs.length;
+        break;
+      case 'ArrowUp':
+      case 'ArrowLeft':
+        nextIndex = (currentIndex - 1 + settingsTabs.length) % settingsTabs.length;
+        break;
+      case 'Home':
+        nextIndex = 0;
+        break;
+      case 'End':
+        nextIndex = settingsTabs.length - 1;
+        break;
+      default:
+        return;
+    }
+    event.preventDefault();
+    const nextTab = settingsTabs[nextIndex];
+    if (!nextTab) return;
+    setSettingsTab(nextTab);
+    window.requestAnimationFrame(() => document.getElementById(`settings-tab-${nextTab}`)?.focus());
+  }
 
   useEffect(() => {
     const controller = new AbortController();
@@ -221,7 +252,19 @@ export function Workbench({ session, onSignOut }: { session: Session; onSignOut:
     {deleteCollection && activeCollection && <Confirm title="Delete collection?" message={`Delete "${activeCollection.name}"? Assets will stay in your library.`} action="Delete collection" onClose={() => setDeleteCollection(false)} onConfirm={async () => { await api(`/api/collections/${activeCollection.id}`, { method: 'DELETE' }); navigate('all'); refresh(); notify('Collection deleted'); }} />}
     {bulkTrash && <Confirm title="Move selected assets to trash?" message="Shared links for these assets will be revoked. Originals and version history will be retained." action="Move to trash" onClose={() => setBulkTrash(false)} onConfirm={() => bulk('trash')} />}
     {bulkCollection && <Modal title="Add to collection" onClose={() => setBulkCollection(false)} dismissible={!collectionBusy}><form onSubmit={async (event) => { event.preventDefault(); setCollectionBusy(true); setCollectionError(''); try { await bulk('collection'); setBulkCollection(false); } catch (failure) { setCollectionError(errorMessage(failure)); } finally { setCollectionBusy(false); } }}><div className="modal-body"><label>Collection<select value={collectionTarget} onChange={(event) => setCollectionTarget(event.target.value)} required>{library.collections.map((collection) => <option key={collection.id} value={collection.id}>{collection.name}</option>)}</select></label>{collectionError && <p role="alert" className="inline-error">{collectionError}</p>}</div><footer className="modal-footer"><button type="button" className="button" onClick={() => setBulkCollection(false)} disabled={collectionBusy}>Cancel</button><button className="button primary" disabled={collectionBusy}><FolderPlus size={16} />Add assets</button></footer></form></Modal>}
-    {settingsOpen && <Modal title="Settings" onClose={() => setSettingsOpen(false)}><div className="modal-body settings-body"><dl><dt>Version</dt><dd className="mono">{session.version}</dd><dt>Assets</dt><dd>{library.asset_count}</dd><dt>Originals</dt><dd>{library.version_count}</dd><dt>Original size</dt><dd>{formatBytes(library.original_bytes)}</dd><dt>Upload limit</dt><dd>{formatBytes(session.max_upload_bytes)}</dd>{library.storage && <><dt>Disk available</dt><dd>{formatBytes(library.storage.available_bytes)}</dd><dt>Disk usage</dt><dd>{library.storage.used_percent.toFixed(1)}%</dd><dt>Storage status</dt><dd>{library.storage.state}</dd></>}</dl><a href="/api/export" className="button"><Download size={16} />Export metadata</a>{import.meta.env.VITE_AXIOMDAM_DESKTOP === 'true' && <CloudSyncSettings />}</div><footer className="modal-footer">{import.meta.env.VITE_AXIOMDAM_DESKTOP !== 'true' && <button className="button" onClick={() => void run(async () => { await api('/api/session', { method: 'DELETE' }); onSignOut(); })}><LogOut size={16} />Sign out</button>}<button className="button primary" onClick={() => setSettingsOpen(false)}>Done</button></footer></Modal>}
+    {settingsOpen && <Modal className="settings-modal" title="Settings" onClose={() => setSettingsOpen(false)}>
+      <div className="settings-layout">
+        <div className="settings-tabs" role="tablist" aria-label="Settings sections" aria-orientation="vertical" onKeyDown={handleSettingsTabKeyDown}>
+          <button type="button" id="settings-tab-metadata" className="settings-tab" role="tab" aria-selected={settingsTab === 'metadata'} aria-controls="settings-panel-metadata" tabIndex={settingsTab === 'metadata' ? 0 : -1} onClick={() => setSettingsTab('metadata')}><HardDrive size={16} />Metadata</button>
+          {import.meta.env.VITE_AXIOMDAM_DESKTOP === 'true' && <button type="button" id="settings-tab-cloud" className="settings-tab" role="tab" aria-selected={settingsTab === 'cloud'} aria-controls="settings-panel-cloud" tabIndex={settingsTab === 'cloud' ? 0 : -1} onClick={() => setSettingsTab('cloud')}><Cloud size={16} />Cloud Sync</button>}
+        </div>
+        <div className="settings-panel" role="tabpanel" id={`settings-panel-${settingsTab}`} aria-labelledby={`settings-tab-${settingsTab}`} tabIndex={0}>
+          {settingsTab === 'metadata' ? <div className="settings-metadata"><dl><dt>Version</dt><dd className="mono">{session.version}</dd><dt>Assets</dt><dd>{library.asset_count}</dd><dt>Originals</dt><dd>{library.version_count}</dd><dt>Original size</dt><dd>{formatBytes(library.original_bytes)}</dd><dt>Upload limit</dt><dd>{formatBytes(session.max_upload_bytes)}</dd>{library.storage && <><dt>Disk available</dt><dd>{formatBytes(library.storage.available_bytes)}</dd><dt>Disk usage</dt><dd>{library.storage.used_percent.toFixed(1)}%</dd><dt>Storage status</dt><dd>{library.storage.state}</dd></>}</dl><a href="/api/export" className="button"><Download size={16} />Export metadata</a></div>
+            : import.meta.env.VITE_AXIOMDAM_DESKTOP === 'true' && <CloudSyncSettings />}
+        </div>
+      </div>
+      <footer className="modal-footer">{import.meta.env.VITE_AXIOMDAM_DESKTOP !== 'true' && <button className="button" onClick={() => void run(async () => { await api('/api/session', { method: 'DELETE' }); onSignOut(); })}><LogOut size={16} />Sign out</button>}<button className="button primary" onClick={() => setSettingsOpen(false)}>Done</button></footer>
+    </Modal>}
     {toast && <div className={`toast ${toast.error ? 'toast-error' : ''}`} role="status">{toast.error ? <CircleAlert size={18} /> : <Check size={18} />}<span>{toast.message}</span><IconButton title="Dismiss notification" onClick={() => setToast(null)}><X size={15} /></IconButton></div>}
   </div>;
 }

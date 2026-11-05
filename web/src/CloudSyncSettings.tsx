@@ -113,7 +113,7 @@ export function CloudSyncSettings() {
       <label>S3 bucket<input autoComplete="off" value={settings.bucket} maxLength={63} placeholder="my-private-assets" disabled={loading || busy} onChange={(event) => setSettings({ ...settings, bucket: event.target.value })} /></label>
       <label>AWS region<input autoComplete="off" value={settings.region} maxLength={64} placeholder="us-west-2" disabled={loading || busy} onChange={(event) => setSettings({ ...settings, region: event.target.value })} /></label>
       <label>Object prefix<input autoComplete="off" value={settings.prefix} maxLength={512} placeholder="axiomdam" disabled={loading || busy} onChange={(event) => setSettings({ ...settings, prefix: event.target.value })} /></label>
-      <label>AWS profile <span className="muted">(optional)</span><input autoComplete="off" value={settings.profile} maxLength={128} placeholder="default" disabled={loading || busy} onChange={(event) => setSettings({ ...settings, profile: event.target.value })} /></label>
+      <label><span>AWS profile <span className="muted">(optional)</span></span><input autoComplete="off" value={settings.profile} maxLength={128} placeholder="default" disabled={loading || busy} onChange={(event) => setSettings({ ...settings, profile: event.target.value })} /></label>
     </div>
     <label className="checkbox-label"><input type="checkbox" checked={settings.auto_sync} disabled={!settings.enabled || loading || busy} onChange={(event) => setSettings({ ...settings, auto_sync: event.target.checked })} />Automatically sync while AxiomDAM is open</label>
     <p className="cloud-sync-description">Auto sync checks every 45 seconds. Simultaneous edits on multiple computers pause with a conflict instead of overwriting either catalog.</p>
