@@ -49,6 +49,8 @@ func cleanInterruptedUploads(directory string) error {
 }
 
 func (service *DesktopService) UploadStart(filename, collectionID, versionOf string) (string, error) {
+	service.dataMutex.RLock()
+	defer service.dataMutex.RUnlock()
 	filename, err := safeUploadFilename(filename)
 	if err != nil {
 		return "", err
@@ -95,6 +97,8 @@ func (service *DesktopService) UploadStart(filename, collectionID, versionOf str
 }
 
 func (service *DesktopService) UploadChunk(id, encoded string) (int64, error) {
+	service.dataMutex.RLock()
+	defer service.dataMutex.RUnlock()
 	service.uploadsMutex.Lock()
 	upload := service.uploads[id]
 	service.uploadsMutex.Unlock()
@@ -122,6 +126,8 @@ func (service *DesktopService) UploadChunk(id, encoded string) (int64, error) {
 }
 
 func (service *DesktopService) UploadFinish(id string) (BridgeResponse, error) {
+	service.dataMutex.RLock()
+	defer service.dataMutex.RUnlock()
 	service.uploadsMutex.Lock()
 	upload := service.uploads[id]
 	service.uploadsMutex.Unlock()
@@ -188,6 +194,8 @@ func (service *DesktopService) forgetUpload(id string, expected *pendingUpload) 
 }
 
 func (service *DesktopService) UploadAbort(id string) {
+	service.dataMutex.RLock()
+	defer service.dataMutex.RUnlock()
 	service.uploadsMutex.Lock()
 	upload := service.uploads[id]
 	delete(service.uploads, id)

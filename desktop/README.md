@@ -12,6 +12,8 @@ The app stores its SQLite catalog and official Perkeep localdisk content-address
 
 Set `AXIOMDAM_DESKTOP_DATA_DIR` to use another local directory. Keep the catalog and `blobs/` directory together. Close AxiomDAM before copying the entire data directory for a backup. The Web/API deployment uses its own database and blob directory; this app does not import or sync that server catalog.
 
+To change the location in the app, open **Settings → Local Storage**. It shows the current and default directories and opens the current directory in Finder, File Explorer, or the Linux desktop's default file manager. Enter a destination and choose **Move data and use this location**. The destination must be empty and separate from the current data and settings directories. Finish or cancel active uploads first. AxiomDAM pauses automatic sync, copies the complete local data directory, reopens and verifies the catalog and Perkeep store, then switches to the new location. The old directory is retained as a recovery copy; remove it manually after verifying the migrated library. The selected path is stored outside the data directory and used on the next launch. `AXIOMDAM_DESKTOP_DATA_DIR` takes precedence and makes the path read-only in Settings.
+
 ## Optional AWS S3 Sync
 
 Open **Settings** from the lower-left gear, enable cloud sync, then enter an existing S3 bucket, its region, and an optional object prefix. An optional AWS profile selects credentials from the standard AWS shared config/credentials files; environment credentials and supported role providers also work. The app never asks for or stores an access key or secret key. Configure encryption on the bucket itself.

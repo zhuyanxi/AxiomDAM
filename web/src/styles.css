@@ -330,6 +330,15 @@ dd { margin: 0; color: #5b646f; overflow-wrap: anywhere; }
 .settings-metadata dl { margin-bottom: 24px; font-size: 12px; grid-template-columns: 120px minmax(0, 1fr); gap: 17px; }
 .settings-metadata .button { width: 100%; }
 .settings-panel > .cloud-sync-settings { margin: 0; padding: 0; border: 0; }
+.local-storage-settings { display: flex; flex-direction: column; gap: 14px; max-width: 700px; }
+.local-storage-heading { margin-bottom: 0; }
+.local-storage-heading h4 { display: flex; align-items: center; gap: 7px; }
+.local-storage-path-label { display: flex; flex-direction: column; gap: 7px; color: #5d646c; font-size: 10px; font-weight: 600; }
+.local-storage-path { width: 100%; min-width: 0; height: 38px; font-size: 10px; }
+.local-storage-default, .local-storage-note { margin: 0 !important; color: #626a66 !important; font-size: 10px !important; line-height: 1.65 !important; overflow-wrap: anywhere; }
+.local-storage-default code, .local-storage-note code { overflow-wrap: anywhere; }
+.local-storage-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+.local-storage-actions .button { flex: 1 1 200px; justify-content: center; min-width: 0; }
 .cloud-sync-settings { margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--line); }
 .cloud-sync-heading { margin-bottom: 11px; }
 .cloud-sync-heading h4 { display: flex; align-items: center; gap: 7px; }

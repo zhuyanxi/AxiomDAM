@@ -14,6 +14,8 @@
 
 设置 `AXIOMDAM_DESKTOP_DATA_DIR` 可使用其他本地目录。请将 catalog 和 `blobs/` 目录放在一起备份。复制整个数据目录前，请先退出 AxiomDAM。Web/API 部署使用独立的数据库和 blob 目录；此桌面应用不会导入或同步服务器 catalog。
 
+在应用中修改位置，请打开 **Settings → Local Storage**。这里会显示当前目录和默认目录，并可通过 Finder、文件资源管理器或 Linux 桌面默认文件管理器打开当前目录。输入目标路径并点击 **Move data and use this location**。目标目录必须为空，且不能与当前数据目录或设置目录重叠；请先完成或取消正在进行的上传。AxiomDAM 会暂停自动同步、复制完整的本地数据目录、重新打开并校验 catalog 与 Perkeep 存储，然后切换到新位置。旧目录会保留为恢复副本；确认迁移后的素材库正常后，可手动删除旧目录。新路径保存在数据目录之外，并会在下次启动时继续使用。`AXIOMDAM_DESKTOP_DATA_DIR` 环境变量优先级更高，设置该变量时目录在 Settings 中为只读。
+
 ## 可选 AWS S3 同步
 
 点击左下角齿轮打开 **Settings**，启用云同步，然后填写已有 S3 bucket、所在区域和可选的对象前缀。可选 AWS profile 从标准 AWS shared config/credentials 文件读取凭证；也支持环境变量凭证及受支持的角色凭证提供方。应用不会索取或保存 access key 或 secret key。请在 S3 bucket 上配置加密。

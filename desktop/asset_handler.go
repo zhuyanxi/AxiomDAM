@@ -25,6 +25,8 @@ func (handler *desktopAssetHandler) ServeHTTP(writer http.ResponseWriter, reques
 		handler.static.ServeHTTP(writer, request)
 		return
 	}
+	handler.service.dataMutex.RLock()
+	defer handler.service.dataMutex.RUnlock()
 	if request.URL.Path == "/api/export" {
 		writer.Header().Set("Content-Type", "application/x-ndjson")
 		writer.Header().Set("Content-Disposition", `attachment; filename="axiomdam-metadata.ndjson"`)

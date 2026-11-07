@@ -2,13 +2,17 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"image"
 	"image/color"
 	"image/png"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -323,6 +327,186 @@ func TestDesktopUploadCapacityAndSessionLimits(t *testing.T) {
 	finished, err := service.UploadFinish(job)
 	if err != nil || finished.Status != http.StatusBadRequest {
 		t.Fatalf("empty upload after rejected oversized chunk was not cleaned up: %+v %v", finished, err)
+	}
+}
+
+func TestDesktopStorageDirectoryMigrationPersistsAndRetainsSource(t *testing.T) {
+	service := testDesktopService(t)
+	service.storageEnv = false
+	service.storagePref = filepath.Join(t.TempDir(), "preferences", "storage-location.json")
+	sourceDirectory := service.dataDir
+	content := []byte("local library migration fixture")
+	asset := uploadDesktopTestAsset(t, service, "migration.txt", content, "", "")
+	destination := filepath.Join(t.TempDir(), "migrated library")
+	expectedDirectory, err := canonicalStoragePath(destination)
+	if err != nil {
+		t.Fatal(err)
+	}
+	requestBody, err := json.Marshal(map[string]string{"directory": destination})
+	if err != nil {
+		t.Fatal(err)
+	}
+	migrated := service.Request("POST", "/api/storage/migrate", string(requestBody))
+	var location storageLocation
+	if migrated.Status != http.StatusOK || json.Unmarshal([]byte(migrated.Body), &location) != nil {
+		t.Fatalf("storage migration failed: %+v", migrated)
+	}
+	if service.dataDir != expectedDirectory || location.Directory != expectedDirectory || location.PreviousDirectory != sourceDirectory {
+		t.Fatalf("storage location was not switched: service=%q response=%+v", service.dataDir, location)
+	}
+	if _, err := os.Stat(filepath.Join(sourceDirectory, "catalog.sqlite")); err != nil {
+		t.Fatalf("source catalog was not retained as a recovery copy: %v", err)
+	}
+	reader, err := service.blobs.Open(context.Background(), asset.CurrentVersion.BlobRef)
+	if err != nil {
+		t.Fatal(err)
+	}
+	migratedContent, readErr := io.ReadAll(reader)
+	closeErr := reader.Close()
+	if err := errors.Join(readErr, closeErr); err != nil || !bytes.Equal(migratedContent, content) {
+		t.Fatalf("migrated original is unavailable: content=%q err=%v", migratedContent, err)
+	}
+	preferred, managedByEnvironment, err := resolveStorageDirectory("", service.storagePref, service.defaultDataDir)
+	if err != nil || managedByEnvironment || preferred != expectedDirectory {
+		t.Fatalf("saved path will not be used after restart: path=%q managed=%v err=%v", preferred, managedByEnvironment, err)
+	}
+	preferenceInfo, err := os.Stat(service.storagePref)
+	if err != nil || preferenceInfo.Mode().Perm() != 0600 {
+		t.Fatalf("storage preference permissions are not private: mode=%v err=%v", preferenceInfo.Mode().Perm(), err)
+	}
+
+	service.stopAutoSync()
+	if err := service.store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	store, blobs, err := openLocalStorage(preferred)
+	if err != nil {
+		t.Fatal(err)
+	}
+	service.store, service.blobs = store, blobs
+	service.startAutoSync()
+	response := service.Request("GET", "/api/assets/"+asset.ID, "")
+	if response.Status != http.StatusOK || !strings.Contains(response.Body, asset.CurrentVersion.BlobRef) {
+		t.Fatalf("reopened migrated catalog lost the asset: %+v", response)
+	}
+
+	secondDestination := filepath.Join(t.TempDir(), "migrated again")
+	expectedSecondDirectory, err := canonicalStoragePath(secondDestination)
+	if err != nil {
+		t.Fatal(err)
+	}
+	requestBody, err = json.Marshal(map[string]string{"directory": secondDestination})
+	if err != nil {
+		t.Fatal(err)
+	}
+	secondMigration := service.Request("POST", "/api/storage/migrate", string(requestBody))
+	if secondMigration.Status != http.StatusOK || service.dataDir != expectedSecondDirectory {
+		t.Fatalf("second storage migration failed: %+v current=%q", secondMigration, service.dataDir)
+	}
+	preferred, managedByEnvironment, err = resolveStorageDirectory("", service.storagePref, service.defaultDataDir)
+	if err != nil || managedByEnvironment || preferred != expectedSecondDirectory {
+		t.Fatalf("repeated migration did not replace the saved path: path=%q managed=%v err=%v", preferred, managedByEnvironment, err)
+	}
+}
+
+func TestDesktopStorageMigrationRejectsUnsafeTargets(t *testing.T) {
+	service := testDesktopService(t)
+	service.storageEnv = false
+	service.storagePref = filepath.Join(t.TempDir(), "storage-location.json")
+	nonEmptyDestination := filepath.Join(t.TempDir(), "not empty")
+	if err := os.Mkdir(nonEmptyDestination, 0700); err != nil {
+		t.Fatal(err)
+	}
+	sentinel := filepath.Join(nonEmptyDestination, "keep.txt")
+	if err := os.WriteFile(sentinel, []byte("do not overwrite"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	body, err := json.Marshal(map[string]string{"directory": nonEmptyDestination})
+	if err != nil {
+		t.Fatal(err)
+	}
+	response := service.Request("POST", "/api/storage/migrate", string(body))
+	if response.Status != http.StatusBadRequest || service.dataDir == nonEmptyDestination {
+		t.Fatalf("non-empty destination was accepted: %+v", response)
+	}
+	if content, err := os.ReadFile(sentinel); err != nil || string(content) != "do not overwrite" {
+		t.Fatalf("existing destination content changed: %q %v", content, err)
+	}
+	if _, err := os.Stat(service.storagePref); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("failed migration persisted a new path: %v", err)
+	}
+	settingsDirectoryTarget := filepath.Join(filepath.Dir(service.storagePref), "library")
+	body, err = json.Marshal(map[string]string{"directory": settingsDirectoryTarget})
+	if err != nil {
+		t.Fatal(err)
+	}
+	response = service.Request("POST", "/api/storage/migrate", string(body))
+	if response.Status != http.StatusBadRequest {
+		t.Fatalf("migration into the settings directory was accepted: %+v", response)
+	}
+
+	activeUpload, err := service.UploadStart("unfinished.txt", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	activeUploadDestination := filepath.Join(t.TempDir(), "empty destination")
+	activeUploadBody, err := json.Marshal(map[string]string{"directory": activeUploadDestination})
+	if err != nil {
+		service.UploadAbort(activeUpload)
+		t.Fatal(err)
+	}
+	response = service.Request("POST", "/api/storage/migrate", string(activeUploadBody))
+	service.UploadAbort(activeUpload)
+	if response.Status != http.StatusBadRequest {
+		t.Fatalf("migration was allowed with an active upload: %+v", response)
+	}
+}
+
+func TestDesktopStorageEnvironmentOverrideAndFileBrowserCommands(t *testing.T) {
+	service := testDesktopService(t)
+	locationResponse := service.Request("GET", "/api/storage/location", "")
+	var location storageLocation
+	if locationResponse.Status != http.StatusOK || json.Unmarshal([]byte(locationResponse.Body), &location) != nil || !location.EnvironmentManaged || location.Directory == "" || location.DefaultDirectory == "" {
+		t.Fatalf("environment-controlled path was not reported: %+v %+v", locationResponse, location)
+	}
+	response := service.Request("POST", "/api/storage/migrate", `{"directory":"/tmp/ignored"}`)
+	if response.Status != http.StatusBadRequest {
+		t.Fatalf("environment-controlled directory was changed: %+v", response)
+	}
+	for _, test := range []struct {
+		goos    string
+		program string
+	}{
+		{goos: "darwin", program: "open"},
+		{goos: "windows", program: "explorer.exe"},
+		{goos: "linux", program: "xdg-open"},
+	} {
+		program, args, err := fileBrowserCommand(test.goos, "/tmp/a library")
+		if err != nil || program != test.program || len(args) != 1 || args[0] != "/tmp/a library" {
+			t.Fatalf("unexpected %s folder opener: %q %v %v", test.goos, program, args, err)
+		}
+	}
+}
+
+func TestResolveStorageDirectoryDefaultsAndHonorsPreference(t *testing.T) {
+	defaultDirectory := filepath.Join(t.TempDir(), "default")
+	preferencePath := filepath.Join(t.TempDir(), "settings", "storage-location.json")
+	resolved, managed, err := resolveStorageDirectory("", preferencePath, defaultDirectory)
+	if err != nil || managed || resolved != defaultDirectory {
+		t.Fatalf("default directory was not selected: path=%q managed=%v err=%v", resolved, managed, err)
+	}
+	preferredDirectory := filepath.Join(t.TempDir(), "preferred")
+	if err := writeStoragePreference(preferencePath, preferredDirectory); err != nil {
+		t.Fatal(err)
+	}
+	resolved, managed, err = resolveStorageDirectory("", preferencePath, defaultDirectory)
+	if err != nil || managed || resolved != preferredDirectory {
+		t.Fatalf("saved directory preference was ignored: path=%q managed=%v err=%v", resolved, managed, err)
+	}
+	environmentDirectory := filepath.Join(t.TempDir(), "environment")
+	resolved, managed, err = resolveStorageDirectory(environmentDirectory, preferencePath, defaultDirectory)
+	if err != nil || !managed || resolved != environmentDirectory {
+		t.Fatalf("environment override did not take precedence: path=%q managed=%v err=%v", resolved, managed, err)
 	}
 }
 

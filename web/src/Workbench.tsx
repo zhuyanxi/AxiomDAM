@@ -1,8 +1,9 @@
 import { useDeferredValue, useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { ArrowDownWideNarrow, ArrowLeft, ArrowRight, CalendarDays, Check, ChevronRight, CircleAlert, Cloud, CloudUpload, Download, Folder, FolderPlus, Grid2X2, HardDrive, Images, Link, List, LogOut, Menu, Plus, RotateCcw, Search, Settings2, SlidersHorizontal, Star, Tag, Trash2, Upload, X } from 'lucide-react';
+import { ArrowDownWideNarrow, ArrowLeft, ArrowRight, CalendarDays, Check, ChevronRight, CircleAlert, Cloud, CloudUpload, Download, Folder, FolderOpen, FolderPlus, Grid2X2, HardDrive, Images, Link, List, LogOut, Menu, Plus, RotateCcw, Search, Settings2, SlidersHorizontal, Star, Tag, Trash2, Upload, X } from 'lucide-react';
 import { api } from './api';
 import { AssetGrid } from './AssetGrid';
 import { CloudSyncSettings } from './CloudSyncSettings';
+import { LocalStorageSettings } from './LocalStorageSettings';
 import { Inspector } from './Inspector';
 import { errorMessage, filterQuery, formatBytes, metadataOf } from './lib';
 import type { Asset, AssetPage, Collection, Filters, Kind, Library, Section, Session, StorageCapacity } from './types';
@@ -12,7 +13,7 @@ import { UploadDialog } from './UploadDialog';
 const initialFilters: Filters = { section: 'all', query: '', kind: '', tag: '', fields: {}, collection: '', sort: 'newest', after: '', before: '' };
 const emptyLibrary: Library = { asset_count: 0, version_count: 0, favorite_count: 0, trash_count: 0, shared_count: 0, original_bytes: 0, kinds: {}, tags: [], field_facets: [], collections: [] };
 const kinds: { id: Kind; label: string }[] = [{ id: 'image', label: 'Images' }, { id: 'video', label: 'Videos' }, { id: 'audio', label: 'Audio' }, { id: 'design', label: 'Design files' }, { id: 'document', label: 'Documents' }, { id: 'archive', label: 'Archives' }, { id: 'other', label: 'Other' }];
-type SettingsTab = 'metadata' | 'cloud';
+type SettingsTab = 'metadata' | 'storage' | 'cloud';
 
 export function Workbench({ session, onSignOut }: { session: Session; onSignOut: () => void }) {
   const [filters, setFilters] = useState(initialFilters);
@@ -46,7 +47,7 @@ export function Workbench({ session, onSignOut }: { session: Session; onSignOut:
   const [toast, setToast] = useState<{ message: string; error: boolean } | null>(null);
   const searchInput = useRef<HTMLInputElement>(null);
   const query = filterQuery({ ...filters, query: deferredQuery }, offset);
-  const settingsTabs: SettingsTab[] = import.meta.env.VITE_AXIOMDAM_DESKTOP === 'true' ? ['metadata', 'cloud'] : ['metadata'];
+  const settingsTabs: SettingsTab[] = import.meta.env.VITE_AXIOMDAM_DESKTOP === 'true' ? ['metadata', 'storage', 'cloud'] : ['metadata'];
 
   function handleSettingsTabKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     const currentIndex = Math.max(0, settingsTabs.indexOf(settingsTab));
@@ -256,11 +257,13 @@ export function Workbench({ session, onSignOut }: { session: Session; onSignOut:
       <div className="settings-layout">
         <div className="settings-tabs" role="tablist" aria-label="Settings sections" aria-orientation="vertical" onKeyDown={handleSettingsTabKeyDown}>
           <button type="button" id="settings-tab-metadata" className="settings-tab" role="tab" aria-selected={settingsTab === 'metadata'} aria-controls="settings-panel-metadata" tabIndex={settingsTab === 'metadata' ? 0 : -1} onClick={() => setSettingsTab('metadata')}><HardDrive size={16} />Metadata</button>
+          {import.meta.env.VITE_AXIOMDAM_DESKTOP === 'true' && <button type="button" id="settings-tab-storage" className="settings-tab" role="tab" aria-selected={settingsTab === 'storage'} aria-controls="settings-panel-storage" tabIndex={settingsTab === 'storage' ? 0 : -1} onClick={() => setSettingsTab('storage')}><FolderOpen size={16} />Local Storage</button>}
           {import.meta.env.VITE_AXIOMDAM_DESKTOP === 'true' && <button type="button" id="settings-tab-cloud" className="settings-tab" role="tab" aria-selected={settingsTab === 'cloud'} aria-controls="settings-panel-cloud" tabIndex={settingsTab === 'cloud' ? 0 : -1} onClick={() => setSettingsTab('cloud')}><Cloud size={16} />Cloud Sync</button>}
         </div>
         <div className="settings-panel" role="tabpanel" id={`settings-panel-${settingsTab}`} aria-labelledby={`settings-tab-${settingsTab}`} tabIndex={0}>
           {settingsTab === 'metadata' ? <div className="settings-metadata"><dl><dt>Version</dt><dd className="mono">{session.version}</dd><dt>Assets</dt><dd>{library.asset_count}</dd><dt>Originals</dt><dd>{library.version_count}</dd><dt>Original size</dt><dd>{formatBytes(library.original_bytes)}</dd><dt>Upload limit</dt><dd>{formatBytes(session.max_upload_bytes)}</dd>{library.storage && <><dt>Disk available</dt><dd>{formatBytes(library.storage.available_bytes)}</dd><dt>Disk usage</dt><dd>{library.storage.used_percent.toFixed(1)}%</dd><dt>Storage status</dt><dd>{library.storage.state}</dd></>}</dl><a href="/api/export" className="button"><Download size={16} />Export metadata</a></div>
-            : import.meta.env.VITE_AXIOMDAM_DESKTOP === 'true' && <CloudSyncSettings />}
+            : settingsTab === 'storage' && import.meta.env.VITE_AXIOMDAM_DESKTOP === 'true' ? <LocalStorageSettings />
+              : import.meta.env.VITE_AXIOMDAM_DESKTOP === 'true' && <CloudSyncSettings />}
         </div>
       </div>
       <footer className="modal-footer">{import.meta.env.VITE_AXIOMDAM_DESKTOP !== 'true' && <button className="button" onClick={() => void run(async () => { await api('/api/session', { method: 'DELETE' }); onSignOut(); })}><LogOut size={16} />Sign out</button>}<button className="button primary" onClick={() => setSettingsOpen(false)}>Done</button></footer>

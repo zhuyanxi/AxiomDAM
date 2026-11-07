@@ -25,9 +25,13 @@ const desktopVersion = "0.1.0"
 var desktopUUIDPattern = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
 
 type DesktopService struct {
+	dataMutex      sync.RWMutex
 	store          *localstore.Store
 	blobs          *blobstore.Store
 	dataDir        string
+	defaultDataDir string
+	storagePref    string
+	storageEnv     bool
 	maxUploadBytes int64
 	minFreeBytes   uint64
 	warningPercent int
@@ -48,74 +52,37 @@ type desktopLibrary struct {
 }
 
 func NewDesktopService() (*DesktopService, error) {
-	dataDir := os.Getenv("AXIOMDAM_DESKTOP_DATA_DIR")
-	if dataDir == "" {
-		configDir, err := os.UserConfigDir()
-		if err != nil {
-			return nil, fmt.Errorf("locate the local AxiomDAM data directory: %w", err)
-		}
-		dataDir = filepath.Join(configDir, "AxiomDAM")
+	configDir, err := os.UserConfigDir()
+	if err != nil {
+		return nil, fmt.Errorf("locate the local AxiomDAM data directory: %w", err)
 	}
-	dataDir, err := filepath.Abs(dataDir)
+	defaultDataDir, err := filepath.Abs(filepath.Join(configDir, "AxiomDAM"))
 	if err != nil {
 		return nil, err
 	}
-	if err := os.MkdirAll(dataDir, 0700); err != nil {
-		return nil, err
-	}
-	if err := os.Chmod(dataDir, 0700); err != nil {
-		return nil, err
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	store, err := localstore.Open(ctx, filepath.Join(dataDir, "catalog.sqlite"))
+	storagePreference := filepath.Join(configDir, "AxiomDAMDesktop", "storage-location.json")
+	dataDir, storageEnv, err := resolveStorageDirectory(os.Getenv("AXIOMDAM_DESKTOP_DATA_DIR"), storagePreference, defaultDataDir)
 	if err != nil {
-		return nil, fmt.Errorf("open local catalog: %w", err)
+		return nil, err
 	}
-	blobs, err := blobstore.New(filepath.Join(dataDir, "blobs"))
+	store, blobs, err := openLocalStorage(dataDir)
 	if err != nil {
-		store.Close()
-		return nil, fmt.Errorf("open local Perkeep store: %w", err)
-	}
-	roots, err := store.BlobRoots(ctx)
-	if err == nil {
-		err = blobs.Bind(ctx, store.Identity(), roots, true)
-	}
-	if err != nil {
-		store.Close()
-		return nil, fmt.Errorf("verify local catalog and Perkeep store: %w", err)
-	}
-	dataTemp := filepath.Join(dataDir, "tmp")
-	if err := os.MkdirAll(dataTemp, 0700); err != nil {
-		store.Close()
 		return nil, err
 	}
-	if err := os.Chmod(dataTemp, 0700); err != nil {
-		store.Close()
-		return nil, err
-	}
-	if err := cleanInterruptedUploads(dataTemp); err != nil {
-		store.Close()
-		return nil, err
-	}
-	syncContext, syncCancel := context.WithCancel(context.Background())
 	service := &DesktopService{
-		store: store, blobs: blobs, dataDir: dataDir,
+		store: store, blobs: blobs, dataDir: dataDir, defaultDataDir: defaultDataDir,
+		storagePref: storagePreference, storageEnv: storageEnv,
 		maxUploadBytes: 512 << 20, minFreeBytes: 1024 << 20, warningPercent: 85,
-		uploads:   make(map[string]*pendingUpload),
-		cloudSync: cloudsync.NewDefaultManager(dataDir, store, blobs), syncCancel: syncCancel,
+		uploads: make(map[string]*pendingUpload),
 	}
-	service.cloudSync.StartAutoSync(syncContext)
+	service.startAutoSync()
 	return service, nil
 }
 
 func (service *DesktopService) shutdown() error {
-	if service.syncCancel != nil {
-		service.syncCancel()
-	}
-	if service.cloudSync != nil {
-		service.cloudSync.Wait()
-	}
+	service.dataMutex.Lock()
+	defer service.dataMutex.Unlock()
+	service.stopAutoSync()
 	service.uploadsMutex.Lock()
 	uploads := make([]*pendingUpload, 0, len(service.uploads))
 	for id, upload := range service.uploads {
@@ -132,6 +99,23 @@ func (service *DesktopService) shutdown() error {
 	return service.store.Close()
 }
 
+func (service *DesktopService) startAutoSync() {
+	syncContext, cancel := context.WithCancel(context.Background())
+	service.syncCancel = cancel
+	service.cloudSync = cloudsync.NewDefaultManager(service.dataDir, service.store, service.blobs)
+	service.cloudSync.StartAutoSync(syncContext)
+}
+
+func (service *DesktopService) stopAutoSync() {
+	if service.syncCancel != nil {
+		service.syncCancel()
+		service.syncCancel = nil
+	}
+	if service.cloudSync != nil {
+		service.cloudSync.Wait()
+	}
+}
+
 func (service *DesktopService) Request(method, requestPath, body string) BridgeResponse {
 	parsed, err := url.ParseRequestURI(requestPath)
 	if err != nil {
@@ -139,6 +123,21 @@ func (service *DesktopService) Request(method, requestPath, body string) BridgeR
 	}
 	parts := strings.Split(strings.Trim(parsed.Path, "/"), "/")
 	query := parsed.Query()
+	if method == "POST" && len(parts) == 3 && parts[0] == "api" && parts[1] == "storage" && parts[2] == "migrate" {
+		var request struct {
+			Directory string `json:"directory"`
+		}
+		if err := decodeBridgeBody(body, &request); err != nil {
+			return bridgeProblem(400, "invalid_json", "Invalid storage migration request")
+		}
+		location, err := service.migrateStorageDirectory(request.Directory)
+		if err != nil {
+			return bridgeProblem(400, "storage_migration_failed", err.Error())
+		}
+		return bridgeResponse(200, location)
+	}
+	service.dataMutex.RLock()
+	defer service.dataMutex.RUnlock()
 	ctx := context.Background()
 	if len(parts) == 2 && parts[0] == "api" && parts[1] == "session" {
 		switch method {
@@ -147,6 +146,21 @@ func (service *DesktopService) Request(method, requestPath, body string) BridgeR
 				"version": desktopVersion, "library_id": service.store.Identity()})
 		case "DELETE":
 			return BridgeResponse{Status: 204}
+		}
+	}
+	if len(parts) == 3 && parts[0] == "api" && parts[1] == "storage" {
+		switch parts[2] {
+		case "location":
+			if method == "GET" {
+				return bridgeResponse(200, service.storageLocation(""))
+			}
+		case "open":
+			if method == "POST" {
+				if err := openStorageDirectory(service.dataDir); err != nil {
+					return bridgeProblem(500, "storage_open_failed", err.Error())
+				}
+				return bridgeResponse(200, service.storageLocation(""))
+			}
 		}
 	}
 	if len(parts) == 2 && parts[0] == "api" {
