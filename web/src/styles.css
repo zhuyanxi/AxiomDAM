@@ -412,6 +412,8 @@ dd { margin: 0; color: #5b646f; overflow-wrap: anywhere; }
   .filter-controls { gap: 6px; }
   .select-control { padding-left: 7px; max-width: 130px; }
   .select-control select { max-width: 105px; }
+  .library-toolbar, .filter-controls { flex-wrap: wrap; }
+  .view-controls { margin-left: auto; }
 }
 @media (max-width: 760px) {
   :root { --sidebar: 0px; }
