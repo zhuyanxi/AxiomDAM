@@ -35,7 +35,7 @@ docker compose up -d --wait
 
 ## Desktop GUI
 
-The Wails v3.1.0 desktop app reuses the Web workbench and stores its SQLite catalog and Perkeep blobs on this computer. It does not use the HTTP API service or PostgreSQL. Optional AWS S3 sync lets multiple desktop installations share a catalog and content-addressed blobs; it uses the standard AWS credential chain and detects concurrent-edit conflicts. Build/run steps and S3 permissions are in [desktop/README.md](desktop/README.md). Desktop share previews are local to the installation; use the server deployment for links accessible on other devices.
+The MyGo v1.0.0-beta.6 desktop app uses MyGo's **native UI mode**: MyGo draws the window from Go, with no webview and no frontend build. It stores its SQLite catalog and Perkeep blobs on this computer and does not use the HTTP API service or PostgreSQL. Optional AWS S3 sync lets multiple desktop installations share a catalog and content-addressed blobs; it uses the standard AWS credential chain and detects concurrent-edit conflicts. Build/run steps and S3 permissions are in [desktop/README.md](desktop/README.md). Desktop share links are a Web-deployment feature; use the server deployment for links accessible on other devices.
 
 ## Import Local Folders
 

@@ -144,10 +144,6 @@ func openLocalStorage(dataDirectory string) (*localstore.Store, *blobstore.Store
 		store.Close()
 		return nil, nil, err
 	}
-	if err := cleanInterruptedUploads(temporaryDirectory); err != nil {
-		store.Close()
-		return nil, nil, err
-	}
 	return store, blobs, nil
 }
 
@@ -309,12 +305,6 @@ func (service *DesktopService) migrateStorageDirectory(destination string) (stor
 	defer service.dataMutex.Unlock()
 	if service.storageEnv {
 		return storageLocation{}, errors.New("storage directory is controlled by AXIOMDAM_DESKTOP_DATA_DIR")
-	}
-	service.uploadsMutex.Lock()
-	hasActiveUploads := len(service.uploads) != 0
-	service.uploadsMutex.Unlock()
-	if hasActiveUploads {
-		return storageLocation{}, errors.New("finish or cancel active uploads before changing the storage directory")
 	}
 	sourceDirectory, err := canonicalStoragePath(service.dataDir)
 	if err != nil {

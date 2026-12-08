@@ -1,6 +1,6 @@
 # Third-Party Components
 
-AxiomDAM's MIT license does not relicense its dependencies. The exact dependency graph is locked in `go.mod`, `go.sum`, and `web/package-lock.json`.
+AxiomDAM's MIT license does not relicense its dependencies. The exact dependency graph is locked in `go.mod`, `go.sum`, `desktop/go.mod`, `desktop/go.sum`, and `web/package-lock.json`.
 
 Principal components:
 
@@ -9,6 +9,7 @@ Principal components:
 | Perkeep official Go libraries | Apache-2.0 | https://github.com/perkeep/perkeep |
 | pgx | MIT | https://github.com/jackc/pgx |
 | imaging | MIT | https://github.com/disintegration/imaging |
+| MyGo desktop framework | MIT | https://github.com/egoist/mygo |
 | godotenv | MIT | https://github.com/joho/godotenv |
 | Go extended libraries | BSD-3-Clause | https://go.googlesource.com/ |
 | React / React DOM | MIT | https://github.com/facebook/react |

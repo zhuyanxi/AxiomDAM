@@ -1,6 +1,10 @@
+# MyGo development cache and app bundles
+.mygo
+/bin
+
+# Caches from the removed Wails shell, still present in older checkouts
 .task
 .wails
-bin
-frontend/dist/*
-!frontend/dist/.keep
-frontend/node_modules
+
+# `go build` leaves a binary named after the module directory
+/desktop

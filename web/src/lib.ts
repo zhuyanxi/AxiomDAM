@@ -41,12 +41,24 @@ export function filterQuery(filters: Filters, offset = 0): string {
   return parameters.toString();
 }
 
+let assetBase = '';
+
+// The desktop shell serves originals and thumbnails from a loopback server
+// with a random token. Server builds leave this empty and keep relative URLs.
+export function setAssetBase(base: string): void {
+  assetBase = base.replace(/\/+$/, '');
+}
+
+export function assetURL(path: string): string {
+  return assetBase ? `${assetBase}${path}` : path;
+}
+
 export function thumbnailURL(asset: Asset): string {
-  return `/api/assets/${asset.id}/thumbnail?version=${asset.current_version.id}`;
+  return assetURL(`/api/assets/${asset.id}/thumbnail?version=${asset.current_version.id}`);
 }
 
 export function fileURL(asset: Asset, download = false): string {
-  return `/api/assets/${asset.id}/file?version=${asset.current_version.id}${download ? '&download=1' : ''}`;
+  return assetURL(`/api/assets/${asset.id}/file?version=${asset.current_version.id}${download ? '&download=1' : ''}`);
 }
 
 export function errorMessage(error: unknown): string {

@@ -3,23 +3,28 @@ package main
 import (
 	"bytes"
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"image"
 	"image/color"
+	"image/jpeg"
 	"image/png"
 	"io"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/axiomdam/axiomdam/desktop/cloudsync"
 	"github.com/axiomdam/axiomdam/desktop/localstore"
+	"github.com/axiomdam/axiomdam/desktop/nativeui"
 )
 
+// testDesktopService opens a desktop service on a private library in a
+// temporary directory. NewDesktopService is driven through the same
+// AXIOMDAM_DESKTOP_DATA_DIR override the executable uses, so the rest of the
+// environment (the user's real catalog) is never touched.
 func testDesktopService(t *testing.T) *DesktopService {
 	t.Helper()
 	t.Setenv("AXIOMDAM_DESKTOP_DATA_DIR", filepath.Join(t.TempDir(), "private library"))
@@ -35,399 +40,629 @@ func testDesktopService(t *testing.T) *DesktopService {
 	return service
 }
 
-func TestDesktopBridgePersistsUploadsAndServesLocalFiles(t *testing.T) {
+// testDesktopAPI opens a service and the native data-layer adapter the window
+// runs on.
+func testDesktopAPI(t *testing.T) (*DesktopService, *desktopAPI) {
+	t.Helper()
 	service := testDesktopService(t)
-	content := []byte("AxiomDAM desktop local asset\n")
-	collectionResponse := service.Request("POST", "/api/collections", `{"name":"Desktop test"}`)
-	if collectionResponse.Status != http.StatusCreated {
-		t.Fatalf("collection creation failed: %+v", collectionResponse)
-	}
-	var collection struct {
-		ID string `json:"id"`
-	}
-	if err := json.Unmarshal([]byte(collectionResponse.Body), &collection); err != nil {
-		t.Fatal(err)
-	}
-	if collection.ID == "" {
-		t.Fatal("local collection did not receive an ID")
-	}
-	job, err := service.UploadStart("desktop asset.txt", collection.ID, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := service.UploadChunk(job, base64.StdEncoding.EncodeToString(content)); err != nil {
-		t.Fatal(err)
-	}
-	uploaded, err := service.UploadFinish(job)
-	if err != nil || uploaded.Status != http.StatusOK {
-		t.Fatalf("local upload failed: %+v %v", uploaded, err)
-	}
-	var result struct {
-		Asset     localstore.Asset `json:"asset"`
-		Duplicate bool             `json:"duplicate"`
-	}
-	if err := json.Unmarshal([]byte(uploaded.Body), &result); err != nil {
-		t.Fatal(err)
-	}
-	if result.Asset.ID == "" || result.Duplicate || len(result.Asset.Collections) != 1 {
-		t.Fatalf("unexpected local upload result: %+v", result)
-	}
-	page := service.Request("GET", "/api/assets?q=desktop%20asset&collection="+collection.ID, "")
-	var assets localstore.Page
-	if err := json.Unmarshal([]byte(page.Body), &assets); err != nil || page.Status != http.StatusOK || assets.Total != 1 {
-		t.Fatalf("local search failed: %+v %v", assets, err)
-	}
-	duplicate, err := service.UploadStart("renamed copy.txt", "", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := service.UploadChunk(duplicate, base64.StdEncoding.EncodeToString(content)); err != nil {
-		t.Fatal(err)
-	}
-	deduplicated, err := service.UploadFinish(duplicate)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(deduplicated.Body, `"duplicate":true`) {
-		t.Fatalf("same local content was not deduplicated: %s", deduplicated.Body)
-	}
-	handler := newDesktopAssetHandler(service, http.NotFoundHandler())
-	request := httptest.NewRequest(http.MethodGet, "/api/assets/"+result.Asset.ID+"/file?version="+result.Asset.CurrentVersion.ID+"&download=1", nil)
-	request.Header.Set("Range", "bytes=0-6")
-	recorder := httptest.NewRecorder()
-	handler.ServeHTTP(recorder, request)
-	if recorder.Code != http.StatusPartialContent || recorder.Body.String() != "AxiomDA" {
-		t.Fatalf("local CAS range download failed: status=%d body=%q", recorder.Code, recorder.Body.String())
-	}
-	shareResponse := service.Request("POST", "/api/assets/"+result.Asset.ID+"/shares", `{"expires_in_hours":24}`)
-	var shareResult struct {
-		Share localstore.Share `json:"share"`
-		URL   string           `json:"url"`
-	}
-	if shareResponse.Status != http.StatusCreated || json.Unmarshal([]byte(shareResponse.Body), &shareResult) != nil {
-		t.Fatalf("local share creation failed: %+v", shareResponse)
-	}
-	public := service.Request("GET", "/api/public/shares/"+strings.TrimPrefix(shareResult.URL, "/s/"), "")
-	var snapshot localstore.PublicShare
-	if public.Status != http.StatusOK || json.Unmarshal([]byte(public.Body), &snapshot) != nil || snapshot.Version.ID != result.Asset.CurrentVersion.ID {
-		t.Fatalf("local pinned share could not be resolved: %+v %+v", public, snapshot)
-	}
-	if err := service.store.Trash(t.Context(), result.Asset.ID); err != nil {
-		t.Fatal(err)
-	}
-	public = service.Request("GET", "/api/public/shares/"+strings.TrimPrefix(shareResult.URL, "/s/"), "")
-	if public.Status != http.StatusNotFound {
-		t.Fatalf("trash did not revoke the local share: %+v", public)
-	}
-	trashed := service.Request("GET", "/api/assets?trash=true&q=desktop%20asset", "")
-	if trashed.Status != http.StatusOK || !strings.Contains(trashed.Body, `"total":1`) {
-		t.Fatalf("trash list did not retain the local asset: %+v", trashed)
-	}
-	restored := service.Request("POST", "/api/assets/"+result.Asset.ID+"/restore", "")
-	if restored.Status != http.StatusOK {
-		t.Fatalf("local restore failed: %+v", restored)
-	}
+	return service, newDesktopAPI(service)
 }
 
-func TestDesktopShareRouteServesTheEmbeddedApp(t *testing.T) {
-	service := testDesktopService(t)
-	static := http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-		if request.URL.Path != "/" {
-			t.Errorf("share route was not rewritten to the embedded app entry: %q", request.URL.Path)
+// writeTestSource writes an import source file into its own temporary
+// directory and returns its path.
+func writeTestSource(t *testing.T, name string, content []byte) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), name)
+	if err := os.WriteFile(path, content, 0600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+// importTestAsset imports a file through the native adapter and fails the test
+// on error.
+func importTestAsset(t *testing.T, api *desktopAPI, name string, content []byte, collectionID, versionOf string) nativeui.UploadResult {
+	t.Helper()
+	result, err := api.ImportFile(context.Background(), writeTestSource(t, name, content), collectionID, versionOf, nil)
+	if err != nil {
+		t.Fatalf("import %q: %v", name, err)
+	}
+	return result
+}
+
+// testPNG renders a small solid PNG fixture.
+func testPNG(t *testing.T, shade color.RGBA) []byte {
+	t.Helper()
+	canvas := image.NewRGBA(image.Rect(0, 0, 64, 64))
+	for y := 0; y < 64; y++ {
+		for x := 0; x < 64; x++ {
+			canvas.SetRGBA(x, y, shade)
 		}
-		writer.WriteHeader(http.StatusOK)
+	}
+	var encoded bytes.Buffer
+	if err := png.Encode(&encoded, canvas); err != nil {
+		t.Fatal(err)
+	}
+	return encoded.Bytes()
+}
+
+func TestDesktopAPIExposesLibrarySessionStorageAndCloudSettings(t *testing.T) {
+	service, api := testDesktopAPI(t)
+	var dataLayer nativeui.API = api
+	ctx := context.Background()
+
+	library, err := dataLayer.Library(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if library.AssetCount != 0 || library.VersionCount != 0 || library.TrashCount != 0 {
+		t.Fatalf("a new library is not empty: %+v", library.Library)
+	}
+	if library.Session.Version != desktopVersion || library.Session.LibraryID != service.store.Identity() ||
+		library.Session.MaxUploadBytes != service.maxUploadBytes {
+		t.Fatalf("unexpected session facts: %+v", library.Session)
+	}
+	if library.Storage.State == "" {
+		t.Fatalf("library did not report the disk capacity: %+v", library.Storage)
+	}
+
+	location, err := dataLayer.StorageLocation(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if location.Directory != service.dataDir || !location.EnvironmentManaged ||
+		location.DefaultDirectory == "" || location.PreviousDirectory != "" {
+		t.Fatalf("unexpected storage location: %+v", location)
+	}
+
+	settings, err := dataLayer.CloudSettings(ctx)
+	if err != nil || settings.Enabled || settings.Prefix == "" {
+		t.Fatalf("unexpected default cloud settings: %+v %v", settings, err)
+	}
+	saved := cloudsync.Settings{Enabled: true, Bucket: "axiomdam-library", Region: "us-west-2",
+		Prefix: "private/dam", Profile: "creator", AutoSync: false}
+	if err := dataLayer.SaveCloudSettings(ctx, saved); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := dataLayer.CloudSettings(ctx)
+	if err != nil || loaded != saved {
+		t.Fatalf("saved cloud settings were not read back: %+v %v", loaded, err)
+	}
+	status, err := dataLayer.CloudStatus(ctx)
+	if err != nil || !status.Enabled || status.Phase == "" {
+		t.Fatalf("cloud status does not reflect the saved settings: %+v %v", status, err)
+	}
+	invalid := saved
+	invalid.Bucket = "Bad Bucket"
+	if err := dataLayer.SaveCloudSettings(ctx, invalid); err == nil {
+		t.Fatal("an invalid S3 bucket was accepted")
+	}
+	disabled := saved
+	disabled.Enabled = false
+	if err := dataLayer.SaveCloudSettings(ctx, disabled); err != nil {
+		t.Fatal(err)
+	}
+	status, err = dataLayer.CloudStatus(ctx)
+	if err != nil || status.Enabled {
+		t.Fatalf("cloud status did not follow the disabled settings: %+v %v", status, err)
+	}
+}
+
+func TestDesktopAPIImportFileStoresOriginalThumbnailAndProgress(t *testing.T) {
+	service, api := testDesktopAPI(t)
+	service.minFreeBytes = 0
+	ctx := context.Background()
+
+	collection, err := api.CreateCollection(ctx, "Campaign")
+	if err != nil {
+		t.Fatal(err)
+	}
+	content := testPNG(t, color.RGBA{R: 220, G: 40, B: 30, A: 255})
+	path := writeTestSource(t, "campaign.png", content)
+	var downloads int
+	var lastDone, lastTotal int64
+	result, err := api.ImportFile(ctx, path, collection.ID, "", func(done, total int64) {
+		downloads++
+		lastDone, lastTotal = done, total
 	})
-	handler := newDesktopAssetHandler(service, static)
-	request := httptest.NewRequest(http.MethodGet, "/s/local-share-token", nil)
-	recorder := httptest.NewRecorder()
-	handler.ServeHTTP(recorder, request)
-	if recorder.Code != http.StatusOK {
-		t.Fatalf("local share route failed: status=%d", recorder.Code)
+	if err != nil {
+		t.Fatal(err)
 	}
-}
-
-func TestDesktopCloudSyncSettingsRoutes(t *testing.T) {
-	service := testDesktopService(t)
-	loaded := service.Request("GET", "/api/cloud-sync/settings", "")
-	if loaded.Status != http.StatusOK || !strings.Contains(loaded.Body, `"enabled":false`) {
-		t.Fatalf("default sync settings failed: %+v", loaded)
+	asset := result.Asset
+	if result.Duplicate || asset.ID == "" {
+		t.Fatalf("unexpected import result: %+v", result)
 	}
-	settings := `{"enabled":true,"bucket":"axiomdam-library","region":"us-west-2","prefix":"private/dam","profile":"creator","auto_sync":true}`
-	saved := service.Request("PUT", "/api/cloud-sync/settings", settings)
-	if saved.Status != http.StatusOK || !strings.Contains(saved.Body, `"auto_sync":true`) {
-		t.Fatalf("sync settings save failed: %+v", saved)
+	if asset.Title != "campaign" || asset.CurrentVersion.Number != 1 ||
+		asset.CurrentVersion.Filename != "campaign.png" || asset.CurrentVersion.Kind != "image" ||
+		asset.CurrentVersion.MIMEType != "image/png" || asset.CurrentVersion.Size != int64(len(content)) ||
+		asset.CurrentVersion.Width != 64 || asset.CurrentVersion.Height != 64 || !asset.CurrentVersion.HasThumbnail {
+		t.Fatalf("imported asset metadata is incomplete: %+v", asset)
 	}
-	status := service.Request("GET", "/api/cloud-sync/status", "")
-	if status.Status != http.StatusOK || !strings.Contains(status.Body, `"enabled":true`) {
-		t.Fatalf("sync status did not reflect saved settings: %+v", status)
+	if len(asset.Collections) != 1 || asset.Collections[0].ID != collection.ID {
+		t.Fatalf("imported asset is not in its collection: %+v", asset.Collections)
 	}
-	invalid := service.Request("PUT", "/api/cloud-sync/settings", `{"enabled":true,"bucket":"Bad Bucket","region":"us-west-2"}`)
-	if invalid.Status != http.StatusBadRequest {
-		t.Fatalf("invalid S3 bucket was accepted: %+v", invalid)
-	}
-}
-
-func TestDesktopLocalLibraryWorkflowIntegration(t *testing.T) {
-	service := testDesktopService(t)
-	if response := service.Request("GET", "/api/session", ""); response.Status != http.StatusOK {
-		t.Fatalf("local session smoke check failed: %+v", response)
-	}
-	if response := service.Request("GET", "/api/storage", ""); response.Status != http.StatusOK {
-		t.Fatalf("storage capacity query failed: %+v", response)
+	if downloads == 0 || lastDone != int64(len(content)) || lastTotal != int64(len(content)) {
+		t.Fatalf("import progress was not reported: calls=%d done=%d total=%d", downloads, lastDone, lastTotal)
 	}
 
-	createdCollection := service.Request("POST", "/api/collections", `{"name":"Campaign"}`)
-	var collection localstore.Collection
-	if createdCollection.Status != http.StatusCreated || json.Unmarshal([]byte(createdCollection.Body), &collection) != nil {
-		t.Fatalf("collection creation failed: %+v", createdCollection)
+	thumbnail, err := api.Thumbnail(ctx, asset.CurrentVersion)
+	if err != nil || len(thumbnail) == 0 {
+		t.Fatalf("thumbnail is unavailable: %d bytes %v", len(thumbnail), err)
+	}
+	decoded, err := jpeg.Decode(bytes.NewReader(thumbnail))
+	if err != nil {
+		t.Fatalf("thumbnail is not a JPEG: %v", err)
+	}
+	if decoded.Bounds().Dx() != 64 || decoded.Bounds().Dy() != 64 {
+		t.Fatalf("unexpected thumbnail size: %v", decoded.Bounds())
 	}
 
-	originalBytes := testPNG(t, color.RGBA{R: 220, G: 40, B: 30, A: 255})
-	original := uploadDesktopTestAsset(t, service, "campaign.png", originalBytes, collection.ID, "")
-	if original.CurrentVersion.Number != 1 || !original.CurrentVersion.HasThumbnail || len(original.Collections) != 1 {
-		t.Fatalf("initial upload metadata is incomplete: %+v", original)
+	reader, err := api.OpenOriginal(ctx, asset.CurrentVersion)
+	if err != nil {
+		t.Fatal(err)
 	}
-	metadata := service.Request("PATCH", "/api/assets/"+original.ID,
-		`{"title":"Spring Campaign","description":"Approved original","tags":["final","print"],"fields":{"camera":"fixture"},"favorite":true}`)
-	var updated localstore.Asset
-	if metadata.Status != http.StatusOK || json.Unmarshal([]byte(metadata.Body), &updated) != nil ||
-		updated.Title != "Spring Campaign" || len(updated.Tags) != 2 || updated.Fields["camera"] != "fixture" || !updated.Favorite {
-		t.Fatalf("metadata update failed: %+v %+v", metadata, updated)
+	original, readErr := io.ReadAll(reader)
+	_, seekErr := reader.Seek(0, io.SeekStart)
+	prefix := make([]byte, 8)
+	_, prefixErr := io.ReadFull(reader, prefix)
+	closeErr := reader.Close()
+	if err := errors.Join(readErr, seekErr, prefixErr, closeErr); err != nil {
+		t.Fatalf("original is not readable, seekable and closeable: %v", err)
 	}
-
-	filtered := service.Request("GET", "/api/assets?q=Spring&tag=final&field.camera=fixture&favorite=true&collection="+collection.ID, "")
-	var page localstore.Page
-	if filtered.Status != http.StatusOK || json.Unmarshal([]byte(filtered.Body), &page) != nil || page.Total != 1 || page.Items[0].ID != original.ID {
-		t.Fatalf("metadata/filter/collection browse failed: %+v %+v", filtered, page)
+	if !bytes.Equal(original, content) || !bytes.Equal(prefix, content[:8]) {
+		t.Fatal("original bytes changed in the blob store")
 	}
 
-	secondBytes := testPNG(t, color.RGBA{R: 20, G: 90, B: 210, A: 255})
-	secondVersion := uploadDesktopTestAsset(t, service, "campaign-v2.png", secondBytes, "", original.ID)
-	if secondVersion.ID != original.ID || secondVersion.CurrentVersion.Number != 2 {
-		t.Fatalf("version upload failed: %+v", secondVersion)
+	duplicate := importTestAsset(t, api, "renamed copy.png", content, "", "")
+	if !duplicate.Duplicate || duplicate.Asset.ID != asset.ID {
+		t.Fatalf("same content was not deduplicated: %+v", duplicate)
 	}
-	versionsResponse := service.Request("GET", "/api/assets/"+original.ID+"/versions", "")
-	var versions []localstore.Version
-	if versionsResponse.Status != http.StatusOK || json.Unmarshal([]byte(versionsResponse.Body), &versions) != nil || len(versions) != 2 {
-		t.Fatalf("version history query failed: %+v %+v", versionsResponse, versions)
+	versions, err := api.Versions(ctx, asset.ID)
+	if err != nil || len(versions) != 1 {
+		t.Fatalf("duplicate import added a version: %+v %v", versions, err)
 	}
-	var firstVersionID string
+
+	second := testPNG(t, color.RGBA{R: 20, G: 90, B: 210, A: 255})
+	updated := importTestAsset(t, api, "campaign-v2.png", second, "", asset.ID)
+	if updated.Asset.ID != asset.ID || updated.Asset.CurrentVersion.Number != 2 {
+		t.Fatalf("version import did not replace the current version: %+v", updated.Asset)
+	}
+	versions, err = api.Versions(ctx, asset.ID)
+	if err != nil || len(versions) != 2 {
+		t.Fatalf("version history is incomplete: %d versions %v", len(versions), err)
+	}
+	var firstVersion localstore.Version
 	for _, version := range versions {
 		if version.Number == 1 {
-			firstVersionID = version.ID
+			firstVersion = version
 		}
 	}
-	selectedVersion := service.Request("PUT", "/api/assets/"+original.ID+"/current-version", `{"version_id":"`+firstVersionID+`"}`)
-	if selectedVersion.Status != http.StatusOK || !strings.Contains(selectedVersion.Body, `"number":1`) {
-		t.Fatalf("current version selection failed: %+v", selectedVersion)
+	current, err := api.MakeCurrent(ctx, asset.ID, firstVersion.ID)
+	if err != nil || current.CurrentVersion.ID != firstVersion.ID {
+		t.Fatalf("could not make a version current: %+v %v", current, err)
 	}
-
-	thumbnailRequest := httptest.NewRequest(http.MethodGet, "/api/assets/"+original.ID+"/thumbnail?version="+firstVersionID, nil)
-	thumbnailResponse := httptest.NewRecorder()
-	newDesktopAssetHandler(service, http.NotFoundHandler()).ServeHTTP(thumbnailResponse, thumbnailRequest)
-	if thumbnailResponse.Code != http.StatusOK || thumbnailResponse.Header().Get("Content-Type") != "image/jpeg" || thumbnailResponse.Body.Len() == 0 {
-		t.Fatalf("local thumbnail stream failed: status=%d type=%q bytes=%d", thumbnailResponse.Code, thumbnailResponse.Header().Get("Content-Type"), thumbnailResponse.Body.Len())
-	}
-	fileRequest := httptest.NewRequest(http.MethodGet, "/api/assets/"+original.ID+"/versions/"+firstVersionID+"/file", nil)
-	fileRequest.Header.Set("Range", "bytes=0-7")
-	fileResponse := httptest.NewRecorder()
-	newDesktopAssetHandler(service, http.NotFoundHandler()).ServeHTTP(fileResponse, fileRequest)
-	if fileResponse.Code != http.StatusPartialContent || !bytes.Equal(fileResponse.Body.Bytes(), originalBytes[:8]) {
-		t.Fatalf("version range download failed: status=%d body=%x", fileResponse.Code, fileResponse.Body.Bytes())
-	}
-
-	related := uploadDesktopTestAsset(t, service, "notes.txt", []byte("related campaign notes"), "", "")
-	relationResponse := service.Request("POST", "/api/assets/"+original.ID+"/relations",
-		`{"target_id":"`+related.ID+`","kind":"derived_from"}`)
-	if relationResponse.Status != http.StatusCreated {
-		t.Fatalf("relation creation failed: %+v", relationResponse)
-	}
-	relations := service.Request("GET", "/api/assets/"+original.ID+"/relations", "")
-	if relations.Status != http.StatusOK || !strings.Contains(relations.Body, `"target_id":"`+related.ID+`"`) {
-		t.Fatalf("relation query failed: %+v", relations)
-	}
-
-	shareResponse := service.Request("POST", "/api/assets/"+original.ID+"/shares", `{"expires_in_hours":24}`)
-	var shareResult struct {
-		Share localstore.Share `json:"share"`
-		URL   string           `json:"url"`
-	}
-	if shareResponse.Status != http.StatusCreated || json.Unmarshal([]byte(shareResponse.Body), &shareResult) != nil || shareResult.Share.VersionID != firstVersionID {
-		t.Fatalf("version-pinned share creation failed: %+v %+v", shareResponse, shareResult)
-	}
-	shareToken := strings.TrimPrefix(shareResult.URL, "/s/")
-	publicShare := service.Request("GET", "/api/public/shares/"+shareToken, "")
-	if publicShare.Status != http.StatusOK || !strings.Contains(publicShare.Body, `"number":1`) {
-		t.Fatalf("public share preview resolution failed: %+v", publicShare)
-	}
-	sharedFileRequest := httptest.NewRequest(http.MethodGet, "/api/public/shares/"+shareToken+"/file", nil)
-	sharedFileResponse := httptest.NewRecorder()
-	newDesktopAssetHandler(service, http.NotFoundHandler()).ServeHTTP(sharedFileResponse, sharedFileRequest)
-	if sharedFileResponse.Code != http.StatusOK || !bytes.Equal(sharedFileResponse.Body.Bytes(), originalBytes) {
-		t.Fatalf("shared file preview failed: status=%d bytes=%d", sharedFileResponse.Code, sharedFileResponse.Body.Len())
-	}
-
-	exportRequest := httptest.NewRequest(http.MethodGet, "/api/export", nil)
-	exportResponse := httptest.NewRecorder()
-	newDesktopAssetHandler(service, http.NotFoundHandler()).ServeHTTP(exportResponse, exportRequest)
-	if exportResponse.Code != http.StatusOK || exportResponse.Header().Get("Content-Type") != "application/x-ndjson" || !strings.Contains(exportResponse.Body.String(), original.ID) {
-		t.Fatalf("metadata export failed: status=%d type=%q", exportResponse.Code, exportResponse.Header().Get("Content-Type"))
-	}
-
-	libraryResponse := service.Request("GET", "/api/library", "")
-	var library desktopLibrary
-	if libraryResponse.Status != http.StatusOK || json.Unmarshal([]byte(libraryResponse.Body), &library) != nil || library.AssetCount != 2 || library.VersionCount != 3 {
-		t.Fatalf("library summary failed: %+v %+v", libraryResponse, library)
-	}
-	trashed := service.Request("DELETE", "/api/assets/"+original.ID, "")
-	if trashed.Status != http.StatusNoContent || service.Request("GET", "/api/public/shares/"+shareToken, "").Status != http.StatusNotFound {
-		t.Fatalf("trash did not revoke the share: %+v", trashed)
-	}
-	trashPage := service.Request("GET", "/api/assets?trash=true", "")
-	if trashPage.Status != http.StatusOK || !strings.Contains(trashPage.Body, `"total":1`) {
-		t.Fatalf("trash listing failed: %+v", trashPage)
-	}
-	restored := service.Request("POST", "/api/assets/"+original.ID+"/restore", "")
-	remainingTrash := service.Request("GET", "/api/assets?trash=true", "")
-	if restored.Status != http.StatusOK || remainingTrash.Status != http.StatusOK || !strings.Contains(remainingTrash.Body, `"total":0`) {
-		t.Fatalf("asset restore failed: %+v", restored)
+	restoredThumbnail, err := api.Thumbnail(ctx, current.CurrentVersion)
+	if err != nil || len(restoredThumbnail) == 0 {
+		t.Fatalf("thumbnail of the restored first version is unavailable: %v", err)
 	}
 }
 
-func TestDesktopUploadCapacityAndSessionLimits(t *testing.T) {
-	service := testDesktopService(t)
+func TestDesktopAPIImportFileRejectsInvalidSources(t *testing.T) {
+	service, api := testDesktopAPI(t)
+	service.minFreeBytes = 0
+	ctx := context.Background()
+
+	content := []byte("import guard fixture")
+	source := writeTestSource(t, "guard.txt", content)
+	if _, err := api.ImportFile(ctx, filepath.Join(t.TempDir(), "missing.txt"), "", "", nil); err == nil {
+		t.Fatal("a missing file was imported")
+	}
+	if _, err := api.ImportFile(ctx, writeTestSource(t, "empty.txt", nil), "", "", nil); err == nil {
+		t.Fatal("an empty file was imported")
+	}
+	if _, err := api.ImportFile(ctx, t.TempDir(), "", "", nil); err == nil {
+		t.Fatal("a directory was imported")
+	}
+	if _, err := api.ImportFile(ctx, source, "not-a-uuid", "", nil); err == nil {
+		t.Fatal("an invalid collection identifier was accepted")
+	}
+	if _, err := api.ImportFile(ctx, source, "", "not-a-uuid", nil); err == nil {
+		t.Fatal("an invalid asset identifier was accepted")
+	}
+
+	service.maxUploadBytes = int64(len(content)) - 1
+	if _, err := api.ImportFile(ctx, source, "", "", nil); err == nil {
+		t.Fatal("a file over the upload limit was imported")
+	}
+	service.maxUploadBytes = 512 << 20
+
 	service.minFreeBytes = 1 << 62
-	if _, err := service.UploadStart("blocked.bin", "", ""); err == nil {
-		t.Fatal("upload started while simulated free-space reserve was critical")
+	if _, err := api.ImportFile(ctx, source, "", "", nil); err == nil {
+		t.Fatal("a file was imported while the storage reserve was critical")
 	}
-	service.minFreeBytes = 1024 << 20
-
-	first, err := service.UploadStart("first.bin", "", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	second, err := service.UploadStart("second.bin", "", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := service.UploadStart("third.bin", "", ""); err == nil {
-		t.Fatal("a third concurrent upload exceeded the two-session limit")
-	}
-	service.UploadAbort(first)
-	service.UploadAbort(second)
-
-	service.maxUploadBytes = 3
-	job, err := service.UploadStart("too-large.bin", "", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if size, err := service.UploadChunk(job, base64.StdEncoding.EncodeToString([]byte("four"))); err == nil || size != 0 {
-		t.Fatalf("upload limit was not enforced: size=%d err=%v", size, err)
-	}
-	finished, err := service.UploadFinish(job)
-	if err != nil || finished.Status != http.StatusBadRequest {
-		t.Fatalf("empty upload after rejected oversized chunk was not cleaned up: %+v %v", finished, err)
+	service.minFreeBytes = 0
+	imported := importTestAsset(t, api, "guard.txt", content, "", "")
+	if imported.Duplicate || imported.Asset.Title != "guard" {
+		t.Fatalf("unexpected import result: %+v", imported)
 	}
 }
 
-func TestDesktopStorageDirectoryMigrationPersistsAndRetainsSource(t *testing.T) {
-	service := testDesktopService(t)
+func TestDesktopAPIListAssetsFiltersAndPagination(t *testing.T) {
+	service, api := testDesktopAPI(t)
+	ctx := context.Background()
+
+	collection, err := api.CreateCollection(ctx, "Campaign")
+	if err != nil {
+		t.Fatal(err)
+	}
+	alpha := importTestAsset(t, api, "alpha.png", testPNG(t, color.RGBA{R: 220, G: 40, B: 30, A: 255}), collection.ID, "").Asset
+	importTestAsset(t, api, "beta.png", testPNG(t, color.RGBA{R: 20, G: 90, B: 210, A: 255}), "", "")
+	importTestAsset(t, api, "gamma.png", testPNG(t, color.RGBA{R: 30, G: 160, B: 90, A: 255}), "", "")
+	importTestAsset(t, api, "notes-one.txt", []byte("one page of notes"), "", "")
+	importTestAsset(t, api, "notes-two.txt", []byte("another page of notes"), "", "")
+
+	if _, err := api.UpdateAsset(ctx, alpha.ID, localstore.Metadata{
+		Title: "Summer Poster", Tags: []string{"final", "print"},
+		Fields: map[string]string{"camera": "fixture"}, Favorite: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, test := range []struct {
+		name   string
+		filter localstore.Filter
+		total  int
+	}{
+		{name: "all assets", filter: localstore.Filter{}, total: 5},
+		{name: "search", filter: localstore.Filter{Query: "summer"}, total: 1},
+		{name: "image kind", filter: localstore.Filter{Kind: "image"}, total: 3},
+		{name: "document kind", filter: localstore.Filter{Kind: "document"}, total: 2},
+		{name: "tag", filter: localstore.Filter{Tag: "final"}, total: 1},
+		{name: "custom field", filter: localstore.Filter{Fields: map[string]string{"camera": "fixture"}}, total: 1},
+		{name: "favorite", filter: localstore.Filter{Favorite: true}, total: 1},
+		{name: "collection", filter: localstore.Filter{Collection: collection.ID}, total: 1},
+		{name: "trash empty", filter: localstore.Filter{Trash: true}, total: 0},
+	} {
+		page, err := api.ListAssets(ctx, test.filter)
+		if err != nil || page.Total != test.total || len(page.Items) != test.total {
+			t.Fatalf("%s filter returned %d items (total %d): %v", test.name, len(page.Items), page.Total, err)
+		}
+	}
+
+	if _, _, err := service.store.CreateShare(ctx, alpha.ID, time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	shared, err := api.ListAssets(ctx, localstore.Filter{Shared: true})
+	if err != nil || shared.Total != 1 || shared.Items[0].ID != alpha.ID {
+		t.Fatalf("shared filter did not find the shared asset: %+v %v", shared, err)
+	}
+
+	seen := map[string]bool{}
+	for offset := 0; offset < 5; offset += 2 {
+		page, err := api.ListAssets(ctx, localstore.Filter{Sort: "name", Limit: 2, Offset: offset})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if page.Total != 5 || page.Limit != 2 || page.Offset != offset {
+			t.Fatalf("unexpected page envelope at offset %d: %+v", offset, page)
+		}
+		for _, asset := range page.Items {
+			if seen[asset.ID] {
+				t.Fatalf("asset %s appeared on two pages", asset.ID)
+			}
+			seen[asset.ID] = true
+		}
+	}
+	if len(seen) != 5 {
+		t.Fatalf("pagination returned %d of 5 assets", len(seen))
+	}
+	if nameSorted, err := api.ListAssets(ctx, localstore.Filter{Sort: "name", Limit: 1}); err != nil ||
+		len(nameSorted.Items) != 1 || nameSorted.Items[0].Title != "beta" {
+		t.Fatalf("name sort is not deterministic: %+v %v", nameSorted, err)
+	}
+
+	if err := api.TrashAsset(ctx, alpha.ID); err != nil {
+		t.Fatal(err)
+	}
+	afterTrash, err := api.ListAssets(ctx, localstore.Filter{})
+	if err != nil || afterTrash.Total != 4 {
+		t.Fatalf("trashed asset is still listed: %+v %v", afterTrash, err)
+	}
+	trashPage, err := api.ListAssets(ctx, localstore.Filter{Trash: true})
+	if err != nil || trashPage.Total != 1 || trashPage.Items[0].ID != alpha.ID {
+		t.Fatalf("trash filter did not find the trashed asset: %+v %v", trashPage, err)
+	}
+	revoked, err := api.ListAssets(ctx, localstore.Filter{Shared: true})
+	if err != nil || revoked.Total != 0 {
+		t.Fatalf("trashing did not revoke the share: %+v %v", revoked, err)
+	}
+	if _, err := api.RestoreAsset(ctx, alpha.ID); err != nil {
+		t.Fatal(err)
+	}
+	if restored, err := api.ListAssets(ctx, localstore.Filter{}); err != nil || restored.Total != 5 {
+		t.Fatalf("restored asset is not listed again: %+v %v", restored, err)
+	}
+}
+
+func TestDesktopAPIUpdateValidatesMetadataAndTrashRestore(t *testing.T) {
+	_, api := testDesktopAPI(t)
+	ctx := context.Background()
+
+	asset := importTestAsset(t, api, "notes.txt", []byte("Q4 launch notes"), "", "").Asset
+	if asset.Title != "notes" {
+		t.Fatalf("unexpected initial title: %q", asset.Title)
+	}
+	for _, test := range []struct {
+		name     string
+		metadata localstore.Metadata
+	}{
+		{name: "empty title", metadata: localstore.Metadata{}},
+		{name: "long title", metadata: localstore.Metadata{Title: strings.Repeat("a", 241)}},
+		{name: "long description", metadata: localstore.Metadata{Title: "Title", Description: strings.Repeat("d", 10001)}},
+		{name: "too many tags", metadata: localstore.Metadata{Title: "Title", Tags: strings.Split(strings.Repeat("tag,", 31), ",")[:31]}},
+		{name: "long field key", metadata: localstore.Metadata{Title: "Title", Fields: map[string]string{strings.Repeat("k", 65): "value"}}},
+		{name: "long field value", metadata: localstore.Metadata{Title: "Title", Fields: map[string]string{"key": strings.Repeat("v", 1001)}}},
+		{name: "too many fields", metadata: localstore.Metadata{Title: "Title", Fields: func() map[string]string {
+			fields := map[string]string{}
+			for index := 0; index < 31; index++ {
+				fields[string(rune('a'+index))] = "value"
+			}
+			return fields
+		}()}},
+	} {
+		if _, err := api.UpdateAsset(ctx, asset.ID, test.metadata); err == nil {
+			t.Fatalf("invalid metadata was accepted: %s", test.name)
+		}
+	}
+	unchanged, err := api.GetAsset(ctx, asset.ID)
+	if err != nil || unchanged.Title != "notes" || len(unchanged.Tags) != 0 || len(unchanged.Fields) != 0 {
+		t.Fatalf("a rejected update changed the asset: %+v %v", unchanged, err)
+	}
+
+	updated, err := api.UpdateAsset(ctx, asset.ID, localstore.Metadata{
+		Title: "Q4 Launch Notes", Description: "Approved copy",
+		Tags: []string{"final", "print"}, Fields: map[string]string{"camera": "fixture"}, Favorite: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated.Title != "Q4 Launch Notes" || updated.Description != "Approved copy" ||
+		len(updated.Tags) != 2 || updated.Fields["camera"] != "fixture" || !updated.Favorite {
+		t.Fatalf("metadata update was not applied: %+v", updated)
+	}
+	library, err := api.Library(ctx)
+	if err != nil || library.FavoriteCount != 1 {
+		t.Fatalf("favorite count did not follow the update: %+v %v", library, err)
+	}
+	if _, err := api.UpdateAsset(ctx, "8b7f0f3e-1a2b-4c5d-8e9f-001122334455", localstore.Metadata{Title: "Missing"}); !errors.Is(err, localstore.ErrNotFound) {
+		t.Fatalf("updating a missing asset returned %v", err)
+	}
+
+	if err := api.TrashAsset(ctx, asset.ID); err != nil {
+		t.Fatal(err)
+	}
+	trashed, err := api.GetAsset(ctx, asset.ID)
+	if err != nil || trashed.DeletedAt == nil {
+		t.Fatalf("trashed asset is not marked as deleted: %+v %v", trashed, err)
+	}
+	if _, err := api.UpdateAsset(ctx, asset.ID, localstore.Metadata{Title: "Trashed"}); !errors.Is(err, localstore.ErrNotFound) {
+		t.Fatalf("a trashed asset could be edited: %v", err)
+	}
+	library, err = api.Library(ctx)
+	if err != nil || library.AssetCount != 0 || library.TrashCount != 1 {
+		t.Fatalf("library counts do not reflect the trash: %+v %v", library, err)
+	}
+	restored, err := api.RestoreAsset(ctx, asset.ID)
+	if err != nil || restored.DeletedAt != nil {
+		t.Fatalf("asset was not restored: %+v %v", restored, err)
+	}
+	library, err = api.Library(ctx)
+	if err != nil || library.AssetCount != 1 || library.TrashCount != 0 {
+		t.Fatalf("library counts do not reflect the restore: %+v %v", library, err)
+	}
+	if err := api.TrashAsset(ctx, "8b7f0f3e-1a2b-4c5d-8e9f-001122334455"); !errors.Is(err, localstore.ErrNotFound) {
+		t.Fatalf("trashing a missing asset returned %v", err)
+	}
+	if _, err := api.RestoreAsset(ctx, "8b7f0f3e-1a2b-4c5d-8e9f-001122334455"); !errors.Is(err, localstore.ErrNotFound) {
+		t.Fatalf("restoring a missing asset returned %v", err)
+	}
+}
+
+func TestDesktopAPICollectionsAndRelations(t *testing.T) {
+	_, api := testDesktopAPI(t)
+	ctx := context.Background()
+
+	source := importTestAsset(t, api, "source.png", testPNG(t, color.RGBA{R: 120, G: 40, B: 30, A: 255}), "", "").Asset
+	target := importTestAsset(t, api, "target.txt", []byte("related notes"), "", "").Asset
+	first, err := api.CreateCollection(ctx, "First")
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := api.CreateCollection(ctx, "Second")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := api.CreateCollection(ctx, "  "); err == nil {
+		t.Fatal("an empty collection name was accepted")
+	}
+
+	joined, err := api.SetCollections(ctx, source.ID, []string{first.ID, second.ID})
+	if err != nil || len(joined.Collections) != 2 {
+		t.Fatalf("asset was not added to both collections: %+v %v", joined, err)
+	}
+	tooMany := make([]string, 31)
+	for index := range tooMany {
+		tooMany[index] = first.ID
+	}
+	if _, err := api.SetCollections(ctx, source.ID, tooMany); err == nil {
+		t.Fatal("an asset was added to more than 30 collections")
+	}
+	if err := api.DeleteCollection(ctx, second.ID); err != nil {
+		t.Fatal(err)
+	}
+	remaining, err := api.GetAsset(ctx, source.ID)
+	if err != nil || len(remaining.Collections) != 1 || remaining.Collections[0].ID != first.ID {
+		t.Fatalf("deleted collection is still attached: %+v %v", remaining, err)
+	}
+	if err := api.DeleteCollection(ctx, second.ID); !errors.Is(err, localstore.ErrNotFound) {
+		t.Fatalf("deleting a missing collection returned %v", err)
+	}
+
+	relation, err := api.CreateRelation(ctx, source.ID, target.ID, "derived_from")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if relation.SourceID != source.ID || relation.TargetID != target.ID || relation.Kind != "derived_from" {
+		t.Fatalf("unexpected relation: %+v", relation)
+	}
+	relations, err := api.Relations(ctx, source.ID)
+	if err != nil || len(relations) != 1 || relations[0].ID != relation.ID {
+		t.Fatalf("relation is not listed for its source: %+v %v", relations, err)
+	}
+	if reverse, err := api.Relations(ctx, target.ID); err != nil || len(reverse) != 1 {
+		t.Fatalf("relation is not listed for its target: %+v %v", reverse, err)
+	}
+	if _, err := api.CreateRelation(ctx, source.ID, source.ID, "derived_from"); err == nil {
+		t.Fatal("a self relation was accepted")
+	}
+	if _, err := api.CreateRelation(ctx, source.ID, target.ID, "unknown"); err == nil {
+		t.Fatal("an unknown relation kind was accepted")
+	}
+	if _, err := api.CreateRelation(ctx, target.ID, source.ID, "derived_from"); !errors.Is(err, localstore.ErrRelationCycle) {
+		t.Fatalf("a relation cycle returned %v", err)
+	}
+	if err := api.RemoveRelation(ctx, source.ID, relation.ID); err != nil {
+		t.Fatal(err)
+	}
+	if relations, err := api.Relations(ctx, source.ID); err != nil || len(relations) != 0 {
+		t.Fatalf("removed relation is still listed: %+v %v", relations, err)
+	}
+	if err := api.RemoveRelation(ctx, source.ID, relation.ID); !errors.Is(err, localstore.ErrNotFound) {
+		t.Fatalf("removing a missing relation returned %v", err)
+	}
+}
+
+func TestDesktopAPIExportMetadata(t *testing.T) {
+	_, api := testDesktopAPI(t)
+	ctx := context.Background()
+
+	asset := importTestAsset(t, api, "export.txt", []byte("export fixture"), "", "").Asset
+	var exported bytes.Buffer
+	if err := api.ExportMetadata(ctx, &exported); err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(exported.String()), "\n")
+	if len(lines) != 2 {
+		t.Fatalf("metadata export has %d lines, want 2", len(lines))
+	}
+	var header struct {
+		Format string `json:"format"`
+	}
+	if err := json.Unmarshal([]byte(lines[0]), &header); err != nil || header.Format != "axiomdam.metadata.v1" {
+		t.Fatalf("metadata export header is invalid: %q %v", lines[0], err)
+	}
+	var record struct {
+		Asset localstore.Asset `json:"asset"`
+	}
+	if err := json.Unmarshal([]byte(lines[1]), &record); err != nil || record.Asset.ID != asset.ID {
+		t.Fatalf("metadata export does not contain the asset: %q %v", lines[1], err)
+	}
+}
+
+func TestDesktopAPIStorageLocationAndMigration(t *testing.T) {
+	// root is created before the service so that the migrated directories are
+	// still on disk when the service's cleanup closes the moved catalog.
+	root := t.TempDir()
+	service, api := testDesktopAPI(t)
+	ctx := context.Background()
+
+	managed, err := api.StorageLocation(ctx)
+	if err != nil || !managed.EnvironmentManaged || managed.Directory != service.dataDir {
+		t.Fatalf("environment-controlled location is wrong: %+v %v", managed, err)
+	}
+	if _, err := api.MigrateStorage(ctx, filepath.Join(root, "refused")); err == nil ||
+		!strings.Contains(err.Error(), "AXIOMDAM_DESKTOP_DATA_DIR") {
+		t.Fatalf("the environment-controlled directory was moved: %v", err)
+	}
+
 	service.storageEnv = false
-	service.storagePref = filepath.Join(t.TempDir(), "preferences", "storage-location.json")
-	sourceDirectory := service.dataDir
+	service.storagePref = filepath.Join(root, "preferences", "storage-location.json")
 	content := []byte("local library migration fixture")
-	asset := uploadDesktopTestAsset(t, service, "migration.txt", content, "", "")
-	destination := filepath.Join(t.TempDir(), "migrated library")
-	expectedDirectory, err := canonicalStoragePath(destination)
+	asset := importTestAsset(t, api, "migration.txt", content, "", "").Asset
+	source := service.dataDir
+	destination := filepath.Join(root, "migrated library")
+	expected, err := canonicalStoragePath(destination)
 	if err != nil {
 		t.Fatal(err)
 	}
-	requestBody, err := json.Marshal(map[string]string{"directory": destination})
+	location, err := api.MigrateStorage(ctx, destination)
 	if err != nil {
 		t.Fatal(err)
 	}
-	migrated := service.Request("POST", "/api/storage/migrate", string(requestBody))
-	var location storageLocation
-	if migrated.Status != http.StatusOK || json.Unmarshal([]byte(migrated.Body), &location) != nil {
-		t.Fatalf("storage migration failed: %+v", migrated)
+	if service.dataDir != expected || location.Directory != expected || location.PreviousDirectory != source ||
+		location.EnvironmentManaged {
+		t.Fatalf("storage migration did not switch the library: service=%q location=%+v", service.dataDir, location)
 	}
-	if service.dataDir != expectedDirectory || location.Directory != expectedDirectory || location.PreviousDirectory != sourceDirectory {
-		t.Fatalf("storage location was not switched: service=%q response=%+v", service.dataDir, location)
-	}
-	if _, err := os.Stat(filepath.Join(sourceDirectory, "catalog.sqlite")); err != nil {
+	if _, err := os.Stat(filepath.Join(source, "catalog.sqlite")); err != nil {
 		t.Fatalf("source catalog was not retained as a recovery copy: %v", err)
 	}
-	reader, err := service.blobs.Open(context.Background(), asset.CurrentVersion.BlobRef)
+	preferenceInfo, err := os.Stat(service.storagePref)
+	if err != nil || preferenceInfo.Mode().Perm() != 0600 {
+		t.Fatalf("storage preference is not private: %v %v", preferenceInfo, err)
+	}
+	preferred, managedByEnvironment, err := resolveStorageDirectory("", service.storagePref, service.defaultDataDir)
+	if err != nil || managedByEnvironment || preferred != expected {
+		t.Fatalf("saved path will not be used after restart: %q %v %v", preferred, managedByEnvironment, err)
+	}
+	migrated, err := api.GetAsset(ctx, asset.ID)
+	if err != nil || migrated.CurrentVersion.BlobRef != asset.CurrentVersion.BlobRef {
+		t.Fatalf("migrated catalog lost the asset: %+v %v", migrated, err)
+	}
+	reader, err := api.OpenOriginal(ctx, migrated.CurrentVersion)
 	if err != nil {
 		t.Fatal(err)
 	}
 	migratedContent, readErr := io.ReadAll(reader)
 	closeErr := reader.Close()
 	if err := errors.Join(readErr, closeErr); err != nil || !bytes.Equal(migratedContent, content) {
-		t.Fatalf("migrated original is unavailable: content=%q err=%v", migratedContent, err)
+		t.Fatalf("migrated original is unavailable: %q %v", migratedContent, err)
 	}
-	preferred, managedByEnvironment, err := resolveStorageDirectory("", service.storagePref, service.defaultDataDir)
-	if err != nil || managedByEnvironment || preferred != expectedDirectory {
-		t.Fatalf("saved path will not be used after restart: path=%q managed=%v err=%v", preferred, managedByEnvironment, err)
-	}
-	preferenceInfo, err := os.Stat(service.storagePref)
-	if err != nil || preferenceInfo.Mode().Perm() != 0600 {
-		t.Fatalf("storage preference permissions are not private: mode=%v err=%v", preferenceInfo.Mode().Perm(), err)
+	if relocated, err := api.ListAssets(ctx, localstore.Filter{}); err != nil || relocated.Total != 1 {
+		t.Fatalf("migrated catalog does not list the asset: %+v %v", relocated, err)
 	}
 
-	service.stopAutoSync()
-	if err := service.store.Close(); err != nil {
-		t.Fatal(err)
-	}
-	store, blobs, err := openLocalStorage(preferred)
+	secondDestination := filepath.Join(root, "migrated again")
+	expectedSecond, err := canonicalStoragePath(secondDestination)
 	if err != nil {
 		t.Fatal(err)
 	}
-	service.store, service.blobs = store, blobs
-	service.startAutoSync()
-	response := service.Request("GET", "/api/assets/"+asset.ID, "")
-	if response.Status != http.StatusOK || !strings.Contains(response.Body, asset.CurrentVersion.BlobRef) {
-		t.Fatalf("reopened migrated catalog lost the asset: %+v", response)
-	}
-
-	secondDestination := filepath.Join(t.TempDir(), "migrated again")
-	expectedSecondDirectory, err := canonicalStoragePath(secondDestination)
-	if err != nil {
-		t.Fatal(err)
-	}
-	requestBody, err = json.Marshal(map[string]string{"directory": secondDestination})
-	if err != nil {
-		t.Fatal(err)
-	}
-	secondMigration := service.Request("POST", "/api/storage/migrate", string(requestBody))
-	if secondMigration.Status != http.StatusOK || service.dataDir != expectedSecondDirectory {
-		t.Fatalf("second storage migration failed: %+v current=%q", secondMigration, service.dataDir)
+	if _, err := api.MigrateStorage(ctx, secondDestination); err != nil || service.dataDir != expectedSecond {
+		t.Fatalf("second migration failed: %v (current %q)", err, service.dataDir)
 	}
 	preferred, managedByEnvironment, err = resolveStorageDirectory("", service.storagePref, service.defaultDataDir)
-	if err != nil || managedByEnvironment || preferred != expectedSecondDirectory {
-		t.Fatalf("repeated migration did not replace the saved path: path=%q managed=%v err=%v", preferred, managedByEnvironment, err)
+	if err != nil || managedByEnvironment || preferred != expectedSecond {
+		t.Fatalf("repeated migration did not replace the saved path: %q %v %v", preferred, managedByEnvironment, err)
 	}
 }
 
 func TestDesktopStorageMigrationRejectsUnsafeTargets(t *testing.T) {
-	service := testDesktopService(t)
+	root := t.TempDir()
+	service, api := testDesktopAPI(t)
+	ctx := context.Background()
 	service.storageEnv = false
-	service.storagePref = filepath.Join(t.TempDir(), "storage-location.json")
-	nonEmptyDestination := filepath.Join(t.TempDir(), "not empty")
-	if err := os.Mkdir(nonEmptyDestination, 0700); err != nil {
+	service.storagePref = filepath.Join(root, "storage-location.json")
+	source := service.dataDir
+
+	nonEmpty := filepath.Join(root, "not empty")
+	if err := os.Mkdir(nonEmpty, 0700); err != nil {
 		t.Fatal(err)
 	}
-	sentinel := filepath.Join(nonEmptyDestination, "keep.txt")
+	sentinel := filepath.Join(nonEmpty, "keep.txt")
 	if err := os.WriteFile(sentinel, []byte("do not overwrite"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	body, err := json.Marshal(map[string]string{"directory": nonEmptyDestination})
-	if err != nil {
-		t.Fatal(err)
-	}
-	response := service.Request("POST", "/api/storage/migrate", string(body))
-	if response.Status != http.StatusBadRequest || service.dataDir == nonEmptyDestination {
-		t.Fatalf("non-empty destination was accepted: %+v", response)
+	if _, err := api.MigrateStorage(ctx, nonEmpty); err == nil || service.dataDir != source {
+		t.Fatalf("non-empty destination was accepted: %v (current %q)", err, service.dataDir)
 	}
 	if content, err := os.ReadFile(sentinel); err != nil || string(content) != "do not overwrite" {
 		t.Fatalf("existing destination content changed: %q %v", content, err)
@@ -435,43 +670,77 @@ func TestDesktopStorageMigrationRejectsUnsafeTargets(t *testing.T) {
 	if _, err := os.Stat(service.storagePref); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("failed migration persisted a new path: %v", err)
 	}
-	settingsDirectoryTarget := filepath.Join(filepath.Dir(service.storagePref), "library")
-	body, err = json.Marshal(map[string]string{"directory": settingsDirectoryTarget})
-	if err != nil {
-		t.Fatal(err)
+	if _, err := api.MigrateStorage(ctx, filepath.Join(service.dataDir, "inside")); err == nil {
+		t.Fatal("migration into the current library was accepted")
 	}
-	response = service.Request("POST", "/api/storage/migrate", string(body))
-	if response.Status != http.StatusBadRequest {
-		t.Fatalf("migration into the settings directory was accepted: %+v", response)
+	if _, err := api.MigrateStorage(ctx, filepath.Join(filepath.Dir(service.storagePref), "library")); err == nil {
+		t.Fatal("migration into the settings directory was accepted")
 	}
+	unchanged, err := api.StorageLocation(ctx)
+	if err != nil || unchanged.Directory != source {
+		t.Fatalf("a rejected migration changed the storage location: %+v %v", unchanged, err)
+	}
+	noop, err := api.MigrateStorage(ctx, service.dataDir)
+	if err != nil || noop.Directory != source || noop.PreviousDirectory != "" {
+		t.Fatalf("migrating to the current directory is not a no-op: %+v %v", noop, err)
+	}
+}
 
-	activeUpload, err := service.UploadStart("unfinished.txt", "", "")
-	if err != nil {
-		t.Fatal(err)
+func TestDesktopServiceCapacityAndFilenameSafety(t *testing.T) {
+	service := testDesktopService(t)
+
+	capacity, err := service.capacity()
+	if err != nil || capacity.State == "" {
+		t.Fatalf("storage capacity could not be classified: %+v %v", capacity, err)
 	}
-	activeUploadDestination := filepath.Join(t.TempDir(), "empty destination")
-	activeUploadBody, err := json.Marshal(map[string]string{"directory": activeUploadDestination})
-	if err != nil {
-		service.UploadAbort(activeUpload)
-		t.Fatal(err)
+	service.minFreeBytes = 1 << 62
+	if critical, err := service.capacity(); err != nil || critical.State != "critical" {
+		t.Fatalf("low free space was not classified as critical: %+v %v", critical, err)
 	}
-	response = service.Request("POST", "/api/storage/migrate", string(activeUploadBody))
-	service.UploadAbort(activeUpload)
-	if response.Status != http.StatusBadRequest {
-		t.Fatalf("migration was allowed with an active upload: %+v", response)
+	service.minFreeBytes = 0
+
+	for _, test := range []struct {
+		filename string
+		want     string
+		wantErr  bool
+	}{
+		{filename: "photo.png", want: "photo.png"},
+		{filename: "library/2026/photo.png", want: "photo.png"},
+		{filename: `C:\Users\creator\photo.png`, want: "photo.png"},
+		{filename: "  padded name.png  ", want: "padded name.png"},
+		{filename: "", wantErr: true},
+		{filename: ".", wantErr: true},
+		{filename: "new\nline.png", wantErr: true},
+		{filename: "nul\x00name.png", wantErr: true},
+		{filename: "\xff\xfe.png", wantErr: true},
+		{filename: strings.Repeat("a", 241), wantErr: true},
+	} {
+		got, err := safeUploadFilename(test.filename)
+		if test.wantErr {
+			if err == nil {
+				t.Fatalf("unsafe filename %q was accepted as %q", test.filename, got)
+			}
+			continue
+		}
+		if err != nil || got != test.want {
+			t.Fatalf("safeUploadFilename(%q) = %q, %v; want %q", test.filename, got, err, test.want)
+		}
+	}
+	if !desktopUUIDPattern.MatchString("8b7f0f3e-1a2b-4c5d-8e9f-001122334455") || desktopUUIDPattern.MatchString("not-a-uuid") {
+		t.Fatal("the desktop UUID pattern does not validate identifiers")
 	}
 }
 
 func TestDesktopStorageEnvironmentOverrideAndFileBrowserCommands(t *testing.T) {
 	service := testDesktopService(t)
-	locationResponse := service.Request("GET", "/api/storage/location", "")
-	var location storageLocation
-	if locationResponse.Status != http.StatusOK || json.Unmarshal([]byte(locationResponse.Body), &location) != nil || !location.EnvironmentManaged || location.Directory == "" || location.DefaultDirectory == "" {
-		t.Fatalf("environment-controlled path was not reported: %+v %+v", locationResponse, location)
+	location := service.storageLocation("")
+	if !location.EnvironmentManaged || location.Directory == "" || location.DefaultDirectory == "" ||
+		location.Directory != service.dataDir {
+		t.Fatalf("environment-controlled path was not reported: %+v", location)
 	}
-	response := service.Request("POST", "/api/storage/migrate", `{"directory":"/tmp/ignored"}`)
-	if response.Status != http.StatusBadRequest {
-		t.Fatalf("environment-controlled directory was changed: %+v", response)
+	if _, err := service.migrateStorageDirectory(t.TempDir()); err == nil ||
+		!strings.Contains(err.Error(), "AXIOMDAM_DESKTOP_DATA_DIR") {
+		t.Fatalf("environment-controlled directory was changed: %v", err)
 	}
 	for _, test := range []struct {
 		goos    string
@@ -508,45 +777,4 @@ func TestResolveStorageDirectoryDefaultsAndHonorsPreference(t *testing.T) {
 	if err != nil || !managed || resolved != environmentDirectory {
 		t.Fatalf("environment override did not take precedence: path=%q managed=%v err=%v", resolved, managed, err)
 	}
-}
-
-func uploadDesktopTestAsset(t *testing.T, service *DesktopService, filename string, content []byte, collectionID, versionOf string) localstore.Asset {
-	t.Helper()
-	job, err := service.UploadStart(filename, collectionID, versionOf)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for offset := 0; offset < len(content); offset += 1 << 20 {
-		end := min(offset+(1<<20), len(content))
-		if _, err := service.UploadChunk(job, base64.StdEncoding.EncodeToString(content[offset:end])); err != nil {
-			service.UploadAbort(job)
-			t.Fatal(err)
-		}
-	}
-	response, err := service.UploadFinish(job)
-	if err != nil || response.Status != http.StatusOK {
-		t.Fatalf("upload %q failed: %+v %v", filename, response, err)
-	}
-	var result struct {
-		Asset localstore.Asset `json:"asset"`
-	}
-	if err := json.Unmarshal([]byte(response.Body), &result); err != nil {
-		t.Fatal(err)
-	}
-	return result.Asset
-}
-
-func testPNG(t *testing.T, shade color.RGBA) []byte {
-	t.Helper()
-	canvas := image.NewRGBA(image.Rect(0, 0, 64, 64))
-	for y := 0; y < 64; y++ {
-		for x := 0; x < 64; x++ {
-			canvas.SetRGBA(x, y, shade)
-		}
-	}
-	var encoded bytes.Buffer
-	if err := png.Encode(&encoded, canvas); err != nil {
-		t.Fatal(err)
-	}
-	return encoded.Bytes()
 }

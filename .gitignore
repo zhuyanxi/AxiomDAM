@@ -1,17 +1,38 @@
+# Local secrets and machine config
 plan.md
 .env
 .env.*
 !.env.example
-data/
-bin/
+
+# Runtime state and build output
+/data/
+/state/
+/bin/
 backup/
 backups/
 *.dump
-*.tsbuildinfo
+*.log
+
+# Go test, coverage and profile output
+coverage/
+coverage.out
+*.test
+*.prof
+*.pprof
+
+# Web deployment dependencies and output
 web/node_modules/
 web/dist/
 web/test-results/
 web/playwright-report/
-coverage.out
+*.tsbuildinfo
+
+# A stray lockfile at the repository root: the root has no package.json
+/package-lock.json
+
+# OS and editor files
 .DS_Store
-*.log
+Thumbs.db
+*.swp
+.idea/
+.vscode/

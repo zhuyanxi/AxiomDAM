@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Check, Copy, Download, ExternalLink, Link, Plus, RotateCcw, Save, Star, Trash2, Upload, X } from 'lucide-react';
 import { api, uploadAsset } from './api';
 import { RelationsPanel } from './RelationsPanel';
-import { errorMessage, fileURL, formatBytes, formatDate, metadataOf, thumbnailURL } from './lib';
+import { assetURL, errorMessage, fileURL, formatBytes, formatDate, metadataOf, thumbnailURL } from './lib';
 import type { Asset, Library, Metadata, Share, Version } from './types';
 import { Confirm, IconButton, Modal, Preview } from './ui';
 
@@ -140,7 +140,7 @@ export function Inspector({ asset, library, maxBytes, onClose, onChanged, onOpen
             <input type="file" className="visually-hidden" aria-label="Choose new version" ref={versionInput} disabled={busy || trashed} onChange={(event) => { const file = event.target.files?.[0]; if (file) void newVersion(file); event.target.value = ''; }} />
             {progress !== null && <div className="version-progress"><progress value={progress} max={100} aria-label="New version upload progress" /><span>{progress >= 99 ? 'Processing...' : `${progress}%`}</span><IconButton title="Cancel version upload" onClick={() => versionAbort.current?.abort()}><X size={16} /></IconButton></div>}
             <ol className="version-list">{versions.map((version) => <li key={version.id}><div className="version-number">{version.number}</div><div className="version-description"><strong title={version.filename}>{version.filename}</strong><span>{formatDate(version.created_at)} / {formatBytes(version.size)}</span>{version.id === asset.current_version.id && <span className="current-label"><Check size={11} />Current</span>}</div><div className="version-actions">
-              <a className="icon-button" aria-label={`Download version ${version.number}`} title={`Download version ${version.number}`} href={`${resource}/versions/${version.id}/file?download=1`}><Download size={16} /></a>
+              <a className="icon-button" aria-label={`Download version ${version.number}`} title={`Download version ${version.number}`} href={assetURL(`${resource}/versions/${version.id}/file?download=1`)}><Download size={16} /></a>
               {version.id !== asset.current_version.id && <IconButton title={`Make version ${version.number} current`} disabled={busy || trashed} onClick={() => void action(async () => { onChanged(await api<Asset>(`${resource}/current-version`, { method: 'PUT', body: JSON.stringify({ version_id: version.id }) })); notify(`Version ${version.number} restored`); })}><RotateCcw size={16} /></IconButton>}
             </div></li>)}</ol>
           </>}

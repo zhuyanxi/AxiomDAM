@@ -1,7 +1,7 @@
 import { useEffect, useEffectEvent, useState } from 'react';
 import { ArrowRight, Download, KeyRound, LockKeyhole, RotateCcw } from 'lucide-react';
 import { api, APIError } from './api';
-import { errorMessage, extension, formatBytes, formatDate } from './lib';
+import { assetURL, errorMessage, extension, formatBytes, formatDate } from './lib';
 import type { PublicShare, Session } from './types';
 import { Brand, Preview } from './ui';
 import { Workbench } from './Workbench';
@@ -58,6 +58,7 @@ export function SharePage({ token }: { token: string }) {
   const [error, setError] = useState('');
   const [revision, setRevision] = useState(0);
   const base = `/api/public/shares/${encodeURIComponent(token)}`;
+  const fileBase = assetURL(base);
   useEffect(() => {
     const controller = new AbortController();
     setError('');
@@ -69,8 +70,8 @@ export function SharePage({ token }: { token: string }) {
   return <div className="share-page"><header className="share-topbar"><Brand /><a href="/" className="text-button">Open library<ArrowRight size={15} /></a></header>
     {error ? <main className="empty-state share-empty"><LockKeyhole size={40} strokeWidth={1.3} /><h1>Link unavailable</h1><p role="alert">{error}</p><button className="button" onClick={() => setRevision(revision + 1)}><RotateCcw size={16} />Try again</button></main>
       : !share ? <main className="boot-screen" aria-busy="true"><div className="loading-line" /><span>Loading shared asset</span></main>
-        : <main className="shared-asset"><div className="shared-heading"><div><span className="eyebrow">SHARED ASSET / VERSION {share.version.number}</span><h1>{share.title}</h1><p>{share.version.filename}</p></div><a className="button primary" href={`${base}/file?download=1`}><Download size={17} />Download original</a></div>
-          <Preview version={share.version} thumbnail={`${base}/thumbnail`} file={`${base}/file`} />
+        : <main className="shared-asset"><div className="shared-heading"><div><span className="eyebrow">SHARED ASSET / VERSION {share.version.number}</span><h1>{share.title}</h1><p>{share.version.filename}</p></div><a className="button primary" href={`${fileBase}/file?download=1`}><Download size={17} />Download original</a></div>
+          <Preview version={share.version} thumbnail={`${fileBase}/thumbnail`} file={`${fileBase}/file`} />
           <div className="shared-details"><div><span>Format</span><strong>{extension(share.version.filename)}</strong></div><div><span>Size</span><strong>{formatBytes(share.version.size)}</strong></div>{share.version.width > 0 && <div><span>Dimensions</span><strong>{share.version.width} x {share.version.height}</strong></div>}<div><span>Link expires</span><strong>{formatDate(share.expires_at)}</strong></div></div>
         </main>}
   </div>;

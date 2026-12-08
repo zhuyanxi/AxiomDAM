@@ -2,8 +2,9 @@ package main
 
 import (
 	"context"
-	"encoding/base64"
+	"encoding/binary"
 	"fmt"
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -35,8 +36,11 @@ func BenchmarkDesktopCatalogSearch1000Assets(b *testing.B) {
 	}
 }
 
-func BenchmarkDesktopChunkedUpload4MiB(b *testing.B) {
+func BenchmarkDesktopImportFile4MiB(b *testing.B) {
 	service := benchmarkDesktopService(b)
+	service.minFreeBytes = 0
+	api := newDesktopAPI(service)
+	source := filepath.Join(b.TempDir(), "performance-fixture.bin")
 	content := make([]byte, 4<<20)
 	for index := range content {
 		content[index] = byte(index*31 + 17)
@@ -45,20 +49,12 @@ func BenchmarkDesktopChunkedUpload4MiB(b *testing.B) {
 	b.ReportAllocs()
 	b.ResetTimer()
 	for iteration := 0; iteration < b.N; iteration++ {
-		content[0] = byte(iteration)
-		job, err := service.UploadStart("performance-fixture.bin", "", "")
-		if err != nil {
+		binary.LittleEndian.PutUint64(content, uint64(iteration)+1)
+		if err := os.WriteFile(source, content, 0600); err != nil {
 			b.Fatal(err)
 		}
-		for offset := 0; offset < len(content); offset += 1 << 20 {
-			chunk := base64.StdEncoding.EncodeToString(content[offset : offset+(1<<20)])
-			if _, err := service.UploadChunk(job, chunk); err != nil {
-				service.UploadAbort(job)
-				b.Fatal(err)
-			}
-		}
-		if response, err := service.UploadFinish(job); err != nil || response.Status != 200 {
-			b.Fatalf("chunked upload failed: %+v %v", response, err)
+		if _, err := api.ImportFile(context.Background(), source, "", "", nil); err != nil {
+			b.Fatalf("import failed: %v", err)
 		}
 	}
 }

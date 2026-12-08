@@ -1,4 +1,4 @@
-.PHONY: build frontend docker-images init import gc test test-integration test-log-privacy e2e check dev-up dev-down desktop-dev desktop-build desktop-bindings desktop-test
+.PHONY: build frontend docker-images init import gc test test-integration test-log-privacy e2e check dev-up dev-down desktop-dev desktop-build desktop-run desktop-doctor desktop-test
 
 VERSION ?= 0.1.0
 IMAGE_PREFIX ?= axiomdam
@@ -55,18 +55,19 @@ check:
 	go vet ./cmd/axiomdam ./internal/... ./web
 	npm --prefix web run typecheck
 	cd desktop && go vet ./...
-	npm --prefix desktop/frontend run typecheck
+	cd desktop && go tool mygo vet
 
 desktop-dev:
-	cd desktop && wails3 dev
+	cd desktop && go tool mygo dev
 
 desktop-build:
-	npm --prefix desktop/frontend ci
-	npm --prefix desktop/frontend run build
-	cd desktop && wails3 build
+	cd desktop && go tool mygo build $(DESKTOP_BUILD_ARGS)
 
-desktop-bindings:
-	cd desktop && wails3 generate bindings -ts -d frontend/bindings
+desktop-run:
+	cd desktop && go run .
+
+desktop-doctor:
+	cd desktop && go tool mygo doctor
 
 desktop-test:
 	cd desktop && go test -race ./...

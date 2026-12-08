@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Replace the Wails v3.1.0 desktop shell with MyGo v1.0.0-beta.6, then move it from MyGo's webview mode to **native UI mode**: the window is drawn by MyGo from Go, with no HTML, JavaScript, frontend build, webview or loopback HTTP server. The workbench (grid/list library, search and filters, asset inspector with previews, metadata, tags, custom fields, collections, versions and relations, import with drag and drop, bulk actions, trash, local storage and AWS sync settings, metadata export) calls the SQLite catalog, Perkeep blob store and cloud sync manager in-process through `desktop/native_bridge.go`; `go tool mygo build` packages the native app. Share-link creation/preview and in-app audio/PDF previews remain webview/Web-deployment features.
+- Remove the webview-era desktop pieces: React frontend, generated TypeScript client, chunked JS upload bridge and the token-protected loopback asset server.
+
 - Remove share URLs and request headers from Nginx access logs, suppress request-context error logs, and add a log-privacy regression gate. Historical external logs still require operator review and affected-link revocation.
 - Add `make init PORT=... DB_PORT=...` and correct both quick-start guides.
 - Report filesystem capacity in the API/workbench, warn before exhaustion, and reject new uploads when the free-space/inode reserve is low.

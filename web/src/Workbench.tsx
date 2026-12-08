@@ -5,7 +5,7 @@ import { AssetGrid } from './AssetGrid';
 import { CloudSyncSettings } from './CloudSyncSettings';
 import { LocalStorageSettings } from './LocalStorageSettings';
 import { Inspector } from './Inspector';
-import { errorMessage, filterQuery, formatBytes, metadataOf } from './lib';
+import { assetURL, errorMessage, filterQuery, formatBytes, metadataOf } from './lib';
 import type { Asset, AssetPage, Collection, Filters, Kind, Library, Section, Session, StorageCapacity } from './types';
 import { Brand, Confirm, IconButton, Modal, TypeIcon } from './ui';
 import { UploadDialog } from './UploadDialog';
@@ -261,7 +261,7 @@ export function Workbench({ session, onSignOut }: { session: Session; onSignOut:
           {import.meta.env.VITE_AXIOMDAM_DESKTOP === 'true' && <button type="button" id="settings-tab-cloud" className="settings-tab" role="tab" aria-selected={settingsTab === 'cloud'} aria-controls="settings-panel-cloud" tabIndex={settingsTab === 'cloud' ? 0 : -1} onClick={() => setSettingsTab('cloud')}><Cloud size={16} />Cloud Sync</button>}
         </div>
         <div className="settings-panel" role="tabpanel" id={`settings-panel-${settingsTab}`} aria-labelledby={`settings-tab-${settingsTab}`} tabIndex={0}>
-          {settingsTab === 'metadata' ? <div className="settings-metadata"><dl><dt>Version</dt><dd className="mono">{session.version}</dd><dt>Assets</dt><dd>{library.asset_count}</dd><dt>Originals</dt><dd>{library.version_count}</dd><dt>Original size</dt><dd>{formatBytes(library.original_bytes)}</dd><dt>Upload limit</dt><dd>{formatBytes(session.max_upload_bytes)}</dd>{library.storage && <><dt>Disk available</dt><dd>{formatBytes(library.storage.available_bytes)}</dd><dt>Disk usage</dt><dd>{library.storage.used_percent.toFixed(1)}%</dd><dt>Storage status</dt><dd>{library.storage.state}</dd></>}</dl><a href="/api/export" className="button"><Download size={16} />Export metadata</a></div>
+          {settingsTab === 'metadata' ? <div className="settings-metadata"><dl><dt>Version</dt><dd className="mono">{session.version}</dd><dt>Assets</dt><dd>{library.asset_count}</dd><dt>Originals</dt><dd>{library.version_count}</dd><dt>Original size</dt><dd>{formatBytes(library.original_bytes)}</dd><dt>Upload limit</dt><dd>{formatBytes(session.max_upload_bytes)}</dd>{library.storage && <><dt>Disk available</dt><dd>{formatBytes(library.storage.available_bytes)}</dd><dt>Disk usage</dt><dd>{library.storage.used_percent.toFixed(1)}%</dd><dt>Storage status</dt><dd>{library.storage.state}</dd></>}</dl><a href={assetURL('/api/export')} className="button"><Download size={16} />Export metadata</a></div>
             : settingsTab === 'storage' && import.meta.env.VITE_AXIOMDAM_DESKTOP === 'true' ? <LocalStorageSettings />
               : import.meta.env.VITE_AXIOMDAM_DESKTOP === 'true' && <CloudSyncSettings />}
         </div>
