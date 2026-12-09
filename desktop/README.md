@@ -12,12 +12,26 @@ The native workbench covers:
 - An asset inspector with an image/video preview, editable title, description, favorite, tags, custom fields and collections; version history (make a version current, import a new version, save any version); and derived-from/used-in relationships.
 - Import with the system file panel or OS drag and drop, per-file status, progress, duplicates, retry and cancellation.
 - Bulk trash/restore, add to collection, collection create/delete, and the trash workflow.
+- Workspaces: bind a local folder to the library; a background watcher imports the files already there, adds new files, turns edits into new versions and marks files that disappear as missing, with a collection per workspace, pause/resume/rescan/remove and import progress.
 - Library settings: metadata summary and NDJSON export, the local storage location (open it, move the library), and optional AWS S3 sync (settings, connection test, sync now, upload/download with confirmations).
 - Native menu bar, keyboard shortcuts, system light/dark theme, and toasts for results and failures.
 
 Files are read in-process from the Perkeep blob store, so nothing listens on the network. The window is a single Go binary of a few megabytes; it opens at once and does not need a web engine at run time.
 
 Not in this pass: creating and previewing share links (the local preview links were a webview-only feature; the Shared section still lists assets that have active share records), in-app audio/PDF/design previews (those show their thumbnail and a note; video uses the system media framework), and an adjustable splitter for the inspector and sidebar.
+
+## Workspaces
+
+A workspace binds a local folder to the library. Open **Settings → Workspaces** (or **File → Add Workspace…**, or the **New workspace** item in the sidebar), name the workspace and choose a folder. The files already in it are imported as assets into a collection named after the workspace (a unique variant, such as `Name (workspace)`, if that collection name is already taken); after that the folder is watched:
+
+- A new file becomes a new asset in the workspace's collection.
+- A file whose content changed becomes a **new version** of the asset it was imported as. The content is hashed with SHA-256, so a file that was only touched (same bytes, new timestamp) keeps its asset and only records the new time; changing a file back to an older version's bytes makes that version current again rather than adding a duplicate.
+- A file that disappears is marked **missing**; the asset and its versions stay in the library and the Shared/Favorites state is untouched. When the file returns with the same content the flag clears; if it returns with different content it is imported as a new version.
+- Hidden files and directories (names starting with `.`), symlinks, and the app's own data directory are skipped.
+
+The watcher polls every 2 seconds instead of using platform notifications, so it behaves the same on every OS and catches changes made while AxiomDAM was closed (the first scan after launch reconciles them). A file that just appeared or changed is only imported once it has looked the same on two consecutive polls, so a file still being copied is not imported half-written and a change is normally picked up within 2–4 seconds. Empty files are ignored until they have content; renaming or moving a file inside the folder appears as a missing file plus a new one (AxiomDAM does not follow renames). Large files are streamed: workspace imports are not bound by the manual upload limit, only by the disk-space reserve the importer enforces. The settings tab shows each workspace's state (Watching, Scanning, Importing with byte progress, Paused, Error), the files/missing/versions counts, the last scan and any error, with **Open folder**, **Rescan**, **Pause/Resume** and **Remove** actions. Removing a workspace stops watching the folder; its collection and the assets already imported stay in the library.
+
+Workspace state lives in the app data directory (`workspaces/workspaces.json` and one entry file per workspace); a corrupt workspace store disables workspaces for that run, with the error shown in the tab, but never stops the library from opening. The setting `AXIOMDAM_WORKSPACE_POLL_MS` (10–60000, default 2000) tunes the poll interval for development and tests.
 
 ## Local Storage
 
@@ -63,6 +77,9 @@ make desktop-dev      # live-reloading development app
 make desktop-build    # production app bundle and installer
 # make desktop-build DESKTOP_BUILD_ARGS=-skip-dmg
 make desktop-test     # Go tests
+make desktop-smoke    # end-to-end workspace smoke test (fast, real store)
+make desktop-test-workspace  # workspace unit + integration tests
+make desktop-test-heavy HEAVY_DIR=/path/on/a/big/volume   # 2.5 GiB file version test
 ```
 
 `go tool mygo vet` (also run by `make check`) reports native-UI mistakes such as signals read once in a view body.
@@ -73,5 +90,6 @@ Builds are written to `desktop/bin/<os>-<arch>/`: `AxiomDAM.app` and a DMG on ma
 
 - `main.go` — entrypoint: opens the local service, wraps it in the native API adapter, sets the menu and opens one native window.
 - `native_bridge.go` — the `nativeui.API` adapter over the SQLite catalog, the Perkeep blob store, cloud sync and the system file panels. `ImportFile` is the old upload pipeline without the wire: prepare the media, store original and thumbnail blobs, verify the checksum, ingest the catalog entry.
-- `nativeui/` — the views: `app.go` (state, data loads, selection, navigation), `shell.go`, `library.go`, `filters.go`, `inspector*.go`, `upload.go`, `collections.go`, `settings.go`, with MyGo native UI tests that render and click the real views (`go test ./nativeui`), and PNG render helpers for reviewing layouts without a window.
+- `nativeui/` — the views: `app.go` (state, data loads, selection, navigation), `shell.go`, `library.go`, `filters.go`, `inspector*.go`, `workspaces.go`, `upload.go`, `collections.go`, `settings.go`, with MyGo native UI tests that render and click the real views (`go test ./nativeui`), and PNG render helpers for reviewing layouts without a window.
+- `workspace/` — the folder watcher: polling scans, the tracked-file store under the data directory, stability gating, SHA-256 change detection and version imports, with unit tests. `workspace_bridge.go` connects it to the library importer and collection factory and exposes it to the window.
 - `localstore/` — the SQLite catalog; `cloudsync/` — the S3 sync manager; `storage.go`/`service.go` — data-directory resolution, capacity and lifecycle.

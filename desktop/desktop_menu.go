@@ -15,6 +15,9 @@ func desktopMenu(app *nativeui.App) *mygo.Menu {
 			{Label: "Import Files…", Accelerator: "CmdOrCtrl+O", Click: func(*mygo.MenuItem, *mygo.Window) {
 				app.Import()
 			}},
+			{Label: "Add Workspace…", Accelerator: "CmdOrCtrl+Shift+O", Click: func(*mygo.MenuItem, *mygo.Window) {
+				app.AddWorkspace()
+			}},
 			{Label: "Settings…", Accelerator: "CmdOrCtrl+,", Click: func(*mygo.MenuItem, *mygo.Window) {
 				app.Settings()
 			}},

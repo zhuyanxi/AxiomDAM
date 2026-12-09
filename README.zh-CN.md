@@ -35,7 +35,7 @@ docker compose up -d --wait
 
 ## 桌面 GUI
 
-基于 MyGo v1.0.0-beta.6 的桌面应用使用 MyGo 的**原生 UI（native UI）模式**：窗口由 MyGo 用 Go 绘制，不使用 webview，也没有前端构建。应用将 SQLite 素材目录和 Perkeep 原件保存在本机；不使用 HTTP API 服务或 PostgreSQL。可选 AWS S3 同步支持多台桌面端共享目录和内容寻址原件，通过标准 AWS 凭证链授权，并在检测到并发修改时停止覆盖。构建步骤、S3 权限和冲突处理见[桌面端说明](desktop/README.md)。桌面分享链接属于 Web 部署功能；需要其他设备访问时请使用服务器部署版。
+基于 MyGo v1.0.0-beta.6 的桌面应用使用 MyGo 的**原生 UI（native UI）模式**：窗口由 MyGo 用 Go 绘制，不使用 webview，也没有前端构建。应用将 SQLite 素材目录和 Perkeep 原件保存在本机；不使用 HTTP API 服务或 PostgreSQL。可把本地文件夹绑定为**工作区（workspace）**：后台监视器自动导入新文件，并把文件修改保存为新版本。可选 AWS S3 同步支持多台桌面端共享目录和内容寻址原件，通过标准 AWS 凭证链授权，并在检测到并发修改时停止覆盖。构建步骤、S3 权限和冲突处理见[桌面端说明](desktop/README.md)。桌面分享链接属于 Web 部署功能；需要其他设备访问时请使用服务器部署版。
 
 ## 导入本地目录
 

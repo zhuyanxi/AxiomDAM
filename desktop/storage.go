@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -272,12 +273,21 @@ func fileBrowserCommand(goos, directory string) (string, []string, error) {
 }
 
 func openStorageDirectory(directory string) error {
+	return openDirectoryInFileBrowser(directory, "local storage path is not a directory")
+}
+
+// openWorkspaceDirectory opens a workspace root in the system's file manager.
+func openWorkspaceDirectory(directory string) error {
+	return openDirectoryInFileBrowser(directory, "workspace path is not a directory")
+}
+
+func openDirectoryInFileBrowser(directory, notDirectoryMessage string) error {
 	info, err := os.Stat(directory)
 	if err != nil {
 		return err
 	}
 	if !info.IsDir() {
-		return errors.New("local storage path is not a directory")
+		return errors.New(notDirectoryMessage)
 	}
 	program, arguments, err := fileBrowserCommand(runtime.GOOS, directory)
 	if err != nil {
@@ -300,9 +310,37 @@ func (service *DesktopService) storageLocation(previousDirectory string) storage
 	}
 }
 
+// migrateStorageDirectory copies the library to destination and switches to
+// it. The workspace watcher is quiesced before the copy: an in-flight
+// workspace import holds the read data lock, and the watcher's Close waits for
+// it, so stopping the watcher under the write lock would deadlock. The watcher
+// is started again on whichever directory is active afterwards, the new one on
+// success or the previous one when the migration failed and reopened it.
 func (service *DesktopService) migrateStorageDirectory(destination string) (storageLocation, error) {
+	service.migrationMutex.Lock()
+	defer service.migrationMutex.Unlock()
+	stopErr := service.stopWorkspaces()
+	if stopErr != nil {
+		// The watcher is stopped even when its final save failed; do not copy
+		// the library with unpersisted watcher state, restart it instead.
+		restartErr := service.startWorkspaces(service.dataDir)
+		return storageLocation{}, errors.Join(fmt.Errorf("stop the workspace watcher: %w", stopErr), restartErr)
+	}
 	service.dataMutex.Lock()
-	defer service.dataMutex.Unlock()
+	location, migrateErr := service.migrateStorageLocked(destination)
+	activeDirectory := service.dataDir
+	service.dataMutex.Unlock()
+	if restartErr := service.startWorkspaces(activeDirectory); restartErr != nil {
+		// The migration itself succeeded; a watcher that cannot reopen must not
+		// turn a successful move into a reported failure.
+		log.Printf("AxiomDAM: workspaces are unavailable after the storage migration: %v", restartErr)
+	}
+	return location, migrateErr
+}
+
+// migrateStorageLocked is migrateStorageDirectory's working part; the caller
+// holds the data write lock and has stopped the workspace watcher.
+func (service *DesktopService) migrateStorageLocked(destination string) (storageLocation, error) {
 	if service.storageEnv {
 		return storageLocation{}, errors.New("storage directory is controlled by AXIOMDAM_DESKTOP_DATA_DIR")
 	}

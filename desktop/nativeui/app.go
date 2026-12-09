@@ -14,6 +14,7 @@ import (
 
 	"github.com/axiomdam/axiomdam/desktop/cloudsync"
 	"github.com/axiomdam/axiomdam/desktop/localstore"
+	"github.com/axiomdam/axiomdam/desktop/workspace"
 )
 
 const (
@@ -45,6 +46,10 @@ type App struct {
 	syncLoads bool
 	// searchFocus focuses the search field; the top bar sets it.
 	searchFocus func()
+	// externalMu guards externalCtx, the context a background workspace scan
+	// posts its refresh through; it is set when the view runs.
+	externalMu  sync.Mutex
+	externalCtx *ui.Context
 
 	// --- navigation and filters -------------------------------------------
 	nav        *ui.Signal[string] // the sidebar item chosen
@@ -116,6 +121,17 @@ type App struct {
 	cloudLoading    *ui.Signal[bool]
 	cloudSheetErr   *ui.Signal[string]
 	cloudNotice     *ui.Signal[string]
+
+	// --- workspaces -------------------------------------------------------
+	workspaces          *ui.Signal[[]workspace.Workspace]
+	workspacesErr       *ui.Signal[string]
+	workspacesLoading   *ui.Signal[bool]
+	workspaceDialogOpen *ui.Signal[bool]
+	workspaceName       *ui.Signal[string]
+	workspacePath       *ui.Signal[string]
+	workspaceErr        *ui.Signal[string]
+	workspaceBusy       *ui.Signal[bool]
+	workspaceRevision   *ui.Signal[int]
 
 	// --- generation counters, so stale answers are dropped ----------------
 	pageGen   int
@@ -190,6 +206,16 @@ func NewApp(api API) *App {
 	a.cloudSheetErr = ui.NewSignal("")
 	a.cloudNotice = ui.NewSignal("")
 
+	a.workspaces = ui.NewSignalFunc[[]workspace.Workspace](nil, nil)
+	a.workspacesErr = ui.NewSignal("")
+	a.workspacesLoading = ui.NewSignal(false)
+	a.workspaceDialogOpen = ui.NewSignal(false)
+	a.workspaceName = ui.NewSignal("")
+	a.workspacePath = ui.NewSignal("")
+	a.workspaceErr = ui.NewSignal("")
+	a.workspaceBusy = ui.NewSignal(false)
+	a.workspaceRevision = ui.NewSignal(0)
+
 	return a
 }
 
@@ -197,6 +223,9 @@ func NewApp(api API) *App {
 func (a *App) View() {
 	c := ui.Current()
 	a.ctx = c
+	a.externalMu.Lock()
+	a.externalCtx = c
+	a.externalMu.Unlock()
 
 	a.watch()
 	a.shortcuts()
@@ -210,6 +239,7 @@ func (a *App) View() {
 			a.confirmDialog()
 			a.collectionDialog()
 			a.importDialog()
+			a.workspaceDialog()
 			a.settingsSheet()
 		})
 }
@@ -307,6 +337,9 @@ func (a *App) watch() {
 	})
 	// The inspector follows the selection.
 	ui.Watch(a.selectedID.Get, func(_, _ string) { a.loadDetail() })
+	// The workspace list follows background scans, and is polled while its
+	// settings tab shows.
+	a.watchWorkspaces()
 }
 
 // shortcuts installs the window's keyboard shortcuts.
@@ -433,6 +466,11 @@ func (a *App) syncNav() {
 func (a *App) computedNav() string {
 	switch {
 	case a.collection.Peek() != "":
+		for _, target := range a.workspaces.Peek() {
+			if target.CollectionID == a.collection.Peek() {
+				return "workspace:" + target.ID
+			}
+		}
 		return "collection:" + a.collection.Peek()
 	case a.tag.Peek() != "":
 		return "tag:" + a.tag.Peek()
@@ -449,6 +487,29 @@ func (a *App) computedNav() string {
 func (a *App) applyNav(value string) {
 	if value == "collection:new" {
 		a.collectionOpen.Set(true)
+		a.nav.Set(a.computedNav())
+		return
+	}
+	if value == "workspace:new" {
+		a.AddWorkspace()
+		a.nav.Set(a.computedNav())
+		return
+	}
+	if strings.HasPrefix(value, "workspace:") {
+		id := strings.TrimPrefix(value, "workspace:")
+		for _, target := range a.workspaces.Peek() {
+			if target.ID != id || target.CollectionID == "" {
+				continue
+			}
+			a.section.Set("all")
+			a.kind.Set("")
+			a.tag.Set("")
+			a.collection.Set(target.CollectionID)
+			a.offset.Set(0)
+			a.chosen.Clear()
+			a.nav.Set("workspace:" + id)
+			return
+		}
 		a.nav.Set(a.computedNav())
 		return
 	}
@@ -804,6 +865,30 @@ func (a *App) queueThumbnail(version localstore.Version) {
 			a.thumbMu.Unlock()
 			a.thumbs.Set(cache)
 		})
+	})
+}
+
+// WorkspaceChanged is called from the workspace watcher when a scan imported
+// or marked files: it refreshes the library on the window's thread and tells
+// the settings sheet to reload its list.
+func (a *App) WorkspaceChanged(change workspace.Change) {
+	a.externalMu.Lock()
+	ctx := a.externalCtx
+	a.externalMu.Unlock()
+	if ctx == nil {
+		return // The window is not open yet; the first load reads the state.
+	}
+	ctx.Post(func() {
+		a.workspaceRevision.Update(func(value int) int { return value + 1 })
+		if change.Added+change.Updated+change.Removed > 0 {
+			a.refresh()
+			if change.Message != "" {
+				a.notify(change.Message)
+			}
+		}
+		if change.Err != "" {
+			a.notifyError(change.Err)
+		}
 	})
 }
 

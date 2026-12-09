@@ -17,21 +17,24 @@ import (
 
 	"github.com/axiomdam/axiomdam/desktop/cloudsync"
 	"github.com/axiomdam/axiomdam/desktop/localstore"
+	"github.com/axiomdam/axiomdam/desktop/workspace"
 	"github.com/axiomdam/axiomdam/internal/blobstore"
 )
 
 // fakeAPI is an in-memory data layer for the view tests and the rendered
 // snapshots: the same shapes as the real adapter, small enough to fill by hand.
 type fakeAPI struct {
-	mu          sync.Mutex
-	library     LibraryData
-	assets      []localstore.Asset
-	collections []localstore.Collection
-	versions    map[string][]localstore.Version
-	relations   []localstore.Relation
-	thumbnails  map[string][]byte
-	thumbErr    error
-	updated     []string
+	mu             sync.Mutex
+	library        LibraryData
+	assets         []localstore.Asset
+	collections    []localstore.Collection
+	versions       map[string][]localstore.Version
+	relations      []localstore.Relation
+	thumbnails     map[string][]byte
+	thumbErr       error
+	updated        []string
+	workspaces     []workspace.Workspace
+	workspaceCalls []string
 }
 
 // newFakeAPI makes a small library: an image, a video, a document, a design
@@ -533,6 +536,84 @@ func (api *fakeAPI) TestCloud(ctx context.Context) error { return nil }
 // RunCloudSync returns an idle status.
 func (api *fakeAPI) RunCloudSync(ctx context.Context, mode string) (cloudsync.Status, error) {
 	return cloudsync.Status{Phase: "idle", Message: "Not configured"}, nil
+}
+
+// ListWorkspaces returns the fake workspaces.
+func (api *fakeAPI) ListWorkspaces(ctx context.Context) ([]workspace.Workspace, error) {
+	api.mu.Lock()
+	defer api.mu.Unlock()
+	api.workspaceCalls = append(api.workspaceCalls, "list")
+	return append([]workspace.Workspace(nil), api.workspaces...), nil
+}
+
+// CreateWorkspace adds a fake workspace, and the collection that holds its
+// files as the real adapter's collection factory does, then records the call.
+func (api *fakeAPI) CreateWorkspace(ctx context.Context, name, path string) (workspace.Workspace, error) {
+	api.mu.Lock()
+	defer api.mu.Unlock()
+	api.workspaceCalls = append(api.workspaceCalls, "create:"+name)
+	target := workspace.Workspace{
+		ID:           fmt.Sprintf("ws-%d", len(api.workspaces)+1),
+		Name:         name,
+		Path:         path,
+		CollectionID: fmt.Sprintf("col-ws-%d", len(api.workspaces)+1),
+		CreatedAt:    time.Now(),
+		Phase:        "idle",
+	}
+	collection := localstore.Collection{ID: target.CollectionID, Name: name}
+	api.collections = append(api.collections, collection)
+	api.library.Collections = append(api.library.Collections, collection)
+	api.workspaces = append(api.workspaces, target)
+	return target, nil
+}
+
+// RemoveWorkspace removes a fake workspace.
+func (api *fakeAPI) RemoveWorkspace(ctx context.Context, id string) error {
+	api.mu.Lock()
+	defer api.mu.Unlock()
+	api.workspaceCalls = append(api.workspaceCalls, "remove:"+id)
+	for index := range api.workspaces {
+		if api.workspaces[index].ID == id {
+			api.workspaces = append(api.workspaces[:index], api.workspaces[index+1:]...)
+			return nil
+		}
+	}
+	return fmt.Errorf("workspace %s not found", id)
+}
+
+// SetWorkspacePaused pauses a fake workspace.
+func (api *fakeAPI) SetWorkspacePaused(ctx context.Context, id string, paused bool) (workspace.Workspace, error) {
+	api.mu.Lock()
+	defer api.mu.Unlock()
+	api.workspaceCalls = append(api.workspaceCalls, fmt.Sprintf("paused:%s:%v", id, paused))
+	for index := range api.workspaces {
+		if api.workspaces[index].ID == id {
+			api.workspaces[index].Paused = paused
+			if paused {
+				api.workspaces[index].Phase = "paused"
+			} else {
+				api.workspaces[index].Phase = "idle"
+			}
+			return api.workspaces[index], nil
+		}
+	}
+	return workspace.Workspace{}, fmt.Errorf("workspace %s not found", id)
+}
+
+// ScanWorkspace records a fake rescan request.
+func (api *fakeAPI) ScanWorkspace(ctx context.Context, id string) error {
+	api.mu.Lock()
+	defer api.mu.Unlock()
+	api.workspaceCalls = append(api.workspaceCalls, "scan:"+id)
+	return nil
+}
+
+// OpenWorkspaceFolder records a fake open request.
+func (api *fakeAPI) OpenWorkspaceFolder(ctx context.Context, id string) error {
+	api.mu.Lock()
+	defer api.mu.Unlock()
+	api.workspaceCalls = append(api.workspaceCalls, "open:"+id)
+	return nil
 }
 
 // readSeekNopCloser adds Close to a bytes.Reader.

@@ -1,4 +1,4 @@
-.PHONY: build frontend docker-images init import gc test test-integration test-log-privacy e2e check dev-up dev-down desktop-dev desktop-build desktop-run desktop-doctor desktop-test
+.PHONY: build frontend docker-images init import gc test test-integration test-log-privacy e2e check dev-up dev-down desktop-dev desktop-build desktop-run desktop-doctor desktop-test desktop-smoke desktop-test-workspace desktop-test-heavy
 
 VERSION ?= 0.1.0
 IMAGE_PREFIX ?= axiomdam
@@ -71,6 +71,19 @@ desktop-doctor:
 
 desktop-test:
 	cd desktop && go test -race ./...
+
+desktop-smoke:
+	cd desktop && go test ./ -run 'TestWorkspaceSmoke' -count=1 -v
+
+desktop-test-workspace:
+	cd desktop && go test ./workspace -count=1
+	cd desktop && go test ./ -run 'TestWorkspace' -count=1 -v
+
+# Modifying a 2.5 GiB file as a new version; point HEAVY_DIR at a volume with
+# at least 8 GB free (the test skips itself otherwise).
+desktop-test-heavy:
+	@test -n "$(HEAVY_DIR)" || (printf '%s\n' 'Set HEAVY_DIR=/path/on/a/volume/with/8GB-plus-free' && exit 1)
+	cd desktop && TMPDIR="$(HEAVY_DIR)" AXIOMDAM_WORKSPACE_HEAVY=1 go test ./ -run TestWorkspaceLargeFileVersion -count=1 -v -timeout 25m
 
 dev-up: docker-images
 	AXIOMDAM_BACKEND_IMAGE=$(BACKEND_IMAGE) AXIOMDAM_FRONTEND_IMAGE=$(FRONTEND_IMAGE) AXIOMDAM_VERSION=$(VERSION) docker compose up -d --wait

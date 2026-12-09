@@ -6,8 +6,11 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
+
+	"github.com/axiomdam/axiomdam/desktop/workspace"
 )
 
 // preloadThumbnails decodes the fake library's thumbnails into the app's
@@ -102,6 +105,25 @@ func BenchmarkRenderLibrary(b *testing.B) {
 	}
 }
 
+// renderWorkspaces is a small workspace list for the settings and sidebar
+// screenshots: one watching a folder, one importing a large file, one paused.
+func renderWorkspaces() []workspace.Workspace {
+	now := time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)
+	return []workspace.Workspace{
+		{ID: "ws-films", Name: "Brand films", Path: "/Volumes/Creative/Brand films",
+			CollectionID: "col-brand", Phase: "idle", Files: 12, Missing: 1, Versions: 3,
+			LastScanAt: now, LastEvent: `Workspace "Brand films": 2 added, 1 updated`,
+			LastEventAt: now},
+		{ID: "ws-shoots", Name: "Studio shoots", Path: "/Volumes/Creative/Studio shoots",
+			CollectionID: "col-campaign", Phase: "importing", Importing: "2026-12-08/session-04.cr2",
+			ImportDone: 1_600_000_000, ImportTotal: 2_500_000_000, Files: 40, Versions: 9,
+			LastScanAt: now},
+		{ID: "ws-archive", Name: "Archive", Path: "/Users/person/Pictures/Archive",
+			CollectionID: "", Phase: "paused", Paused: true, Files: 120, Missing: 4,
+			LastScanAt: now},
+	}
+}
+
 // TestRenderScreens writes one PNG per screen so the layout can be looked at
 // without a window: the screenshots land in the directory the test logs.
 func TestRenderScreens(t *testing.T) {
@@ -114,22 +136,35 @@ func TestRenderScreens(t *testing.T) {
 	}
 	type shot struct {
 		name  string
-		setup func(app *App)
+		setup func(app *App, fake *fakeAPI)
 	}
 	shots := []shot{
-		{name: "library-grid", setup: func(app *App) {}},
-		{name: "library-list", setup: func(app *App) { app.layout.Set("list") }},
-		{name: "inspector", setup: func(app *App) { app.openAsset("asset-dawn") }},
-		{name: "settings", setup: func(app *App) { app.settingsOpen.Set(true) }},
-		{name: "import", setup: func(app *App) { app.openImport([]string{"/tmp/mountain-dawn.jpg", "/tmp/launch-teaser.mp4"}) }},
-		{name: "trash-empty", setup: func(app *App) { app.showSection("trash") }},
+		{name: "library-grid", setup: func(app *App, _ *fakeAPI) {}},
+		{name: "library-list", setup: func(app *App, _ *fakeAPI) { app.layout.Set("list") }},
+		{name: "inspector", setup: func(app *App, _ *fakeAPI) { app.openAsset("asset-dawn") }},
+		{name: "settings", setup: func(app *App, _ *fakeAPI) { app.settingsOpen.Set(true) }},
+		{name: "import", setup: func(app *App, _ *fakeAPI) {
+			app.openImport([]string{"/tmp/mountain-dawn.jpg", "/tmp/launch-teaser.mp4"})
+		}},
+		{name: "trash-empty", setup: func(app *App, _ *fakeAPI) { app.showSection("trash") }},
+		{name: "workspaces-settings", setup: func(app *App, fake *fakeAPI) {
+			fake.workspaces = renderWorkspaces()
+			app.settingsOpen.Set(true)
+			app.settingsTab.Set("workspaces")
+		}},
+		{name: "workspace-dialog", setup: func(app *App, fake *fakeAPI) {
+			fake.workspaces = renderWorkspaces()
+			app.workspaceName.Set("Brand films")
+			app.workspacePath.Set("/Volumes/Creative/Brand films")
+			app.workspaceDialogOpen.Set(true)
+		}},
 	}
 	for _, shot := range shots {
 		fake := newFakeAPI()
 		app := NewApp(fake)
 		app.syncLoads = true
 		preloadThumbnails(app, fake)
-		shot.setup(app)
+		shot.setup(app, fake)
 		rendered := ui.Render(app.View, 1440, 900, 2)
 		if rendered == nil {
 			t.Fatalf("%s: no image", shot.name)

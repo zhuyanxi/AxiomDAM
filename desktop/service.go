@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -10,6 +12,7 @@ import (
 
 	"github.com/axiomdam/axiomdam/desktop/cloudsync"
 	"github.com/axiomdam/axiomdam/desktop/localstore"
+	"github.com/axiomdam/axiomdam/desktop/workspace"
 	"github.com/axiomdam/axiomdam/internal/blobstore"
 )
 
@@ -36,6 +39,19 @@ type DesktopService struct {
 	warningPercent int
 	cloudSync      *cloudsync.Manager
 	syncCancel     context.CancelFunc
+	// migrationMutex serializes storage migrations, which stop and restart the
+	// workspace watcher around the copy.
+	migrationMutex sync.Mutex
+	// workspaceMu guards the workspace watcher and the window callback it
+	// reports through: the watcher goroutine notifies while the window and a
+	// storage migration replace the manager.
+	workspaceMu       sync.RWMutex
+	workspaces        *workspace.Manager
+	workspaceListener func(workspace.Change)
+	// workspaceErr keeps why the watcher could not be started (for example a
+	// corrupt workspace store), so the window's workspace calls can explain it.
+	workspaceErr     error
+	workspaceStopped bool
 }
 
 func NewDesktopService() (*DesktopService, error) {
@@ -61,18 +77,34 @@ func NewDesktopService() (*DesktopService, error) {
 		storagePref: storagePreference, storageEnv: storageEnv,
 		maxUploadBytes: 512 << 20, minFreeBytes: 1024 << 20, warningPercent: 85,
 	}
+	if err := service.startWorkspaces(dataDir); err != nil {
+		// The catalog and the blob store are independent of the workspace
+		// store: a corrupt or unreadable workspace file disables workspaces for
+		// this run, with the error surfaced by the workspace calls, but must
+		// never keep the library from opening.
+		log.Printf("AxiomDAM: workspaces are unavailable until the workspace storage is fixed: %v", err)
+	}
 	service.startAutoSync()
 	return service, nil
 }
 
 func (service *DesktopService) shutdown() error {
+	// Stop the workspace watcher before taking the write lock: an in-flight
+	// workspace import holds the read lock and the watcher's Close waits for
+	// it, so closing the watcher after locking would deadlock. Marking the
+	// watcher stopped first keeps a storage migration that finishes meanwhile
+	// from starting a new one over the store being closed.
+	service.workspaceMu.Lock()
+	service.workspaceStopped = true
+	service.workspaceMu.Unlock()
+	workspaceErr := service.stopWorkspaces()
 	service.dataMutex.Lock()
 	defer service.dataMutex.Unlock()
 	service.stopAutoSync()
 	if service.store == nil {
-		return nil
+		return workspaceErr
 	}
-	return service.store.Close()
+	return errors.Join(workspaceErr, service.store.Close())
 }
 
 func (service *DesktopService) startAutoSync() {

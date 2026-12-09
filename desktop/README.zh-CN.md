@@ -14,12 +14,26 @@
 - 素材检查器：图片/视频预览；可编辑标题、描述、收藏、标签、自定义字段和合集；版本历史（切换当前版本、导入新版本、另存任意版本）；derived_from / used_in 关联。
 - 导入：系统文件选择面板或拖放操作系统文件，逐文件状态、进度、重复检测、重试与取消。
 - 批量移入回收站/恢复、加入合集、创建/删除合集，以及回收站流程。
+- 工作区（Workspaces）：将本地文件夹绑定到素材库；后台监视器导入已有文件、加入新增文件、把修改保存为新版本，并把消失的文件标记为缺失；每个工作区对应一个合集，支持暂停/恢复、重新扫描、移除与导入进度。
 - 素材库设置：元数据概览与 NDJSON 导出、本地存储位置（打开、迁移素材库）、可选的 AWS S3 同步（设置、连接测试、立即同步、带确认的上传/下载）。
 - 原生菜单栏、键盘快捷键、跟随系统的浅色/深色主题，以及结果/失败提示。
 
 文件在进程内直接从 Perkeep 原件存储读取，因此不会有任何网络监听。窗口是一个几 MB 的单个 Go 可执行文件，启动即显示，运行时不需要网页引擎。
 
 本阶段未包含：创建和预览分享链接（本机预览链接是 webview 模式的功能；侧边栏仍会统计并列出存在有效分享记录的素材）、音频/PDF/设计文件的应用内预览（显示缩略图与说明，视频使用系统媒体框架）、以及可拖动的侧栏/检查器分隔条。
+
+## 工作区（Workspaces）
+
+工作区把一个本地文件夹绑定到素材库。打开 **Settings → Workspaces**（或 **File → Add Workspace…**、侧边栏的 **New workspace**），填写名称并选择文件夹。文件夹中已有的文件会被导入为素材，并加入一个以工作区命名的合集（若该合集名已被占用，则使用 `名称 (workspace)` 等唯一变体）；之后持续监视该文件夹：
+
+- 新出现的文件导入为新素材，加入工作区合集。
+- 内容发生变化的文件会成为其对应素材的**新版本**。内容用 SHA-256 校验，因此仅被 touch（字节相同、时间戳变化）的文件不会产生新版本，只记录新时间；把文件改回旧版本内容时，会直接把该版本设为当前版本，而不会产生重复版本。
+- 消失的文件会被标记为**缺失**：素材及其版本仍保留在素材库中，收藏/分享状态不变。文件以相同内容回来时清除缺失标记；以不同内容回来时作为新版本导入。
+- 隐藏文件和目录（以 `.` 开头）、符号链接，以及应用自身的数据目录会被跳过。
+
+监视器使用每 2 秒轮询而不是平台文件通知，因此各操作系统行为一致，也能在应用关闭期间发生变化后，于下次启动的首次扫描中对齐。刚出现或刚变化的文件需要在连续两次轮询中保持一致才会被导入，避免把仍在复制的文件导入一半，通常 2–4 秒内会检测到变化。空文件在获得内容前会被忽略；在文件夹内重命名或移动文件会表现为“缺失 + 新增”（不跟踪重命名）。大文件采用流式处理：工作区导入不受手动上传大小限制，只受导入器的磁盘保留空间约束。设置页会显示每个工作区的状态（Watching / Scanning / Importing 及字节进度 / Paused / Error）、文件/缺失/版本数量、上次扫描与错误，并提供 **Open folder**、**Rescan**、**Pause/Resume**、**Remove** 操作。移除工作区只停止监视，其合集和已导入素材仍保留在素材库。
+
+工作区状态保存在应用数据目录（`workspaces/workspaces.json` 及每个工作区一个条目文件）；若该存储损坏，本次运行会停用工作区并在设置页显示错误，但不会阻止素材库启动。`AXIOMDAM_WORKSPACE_POLL_MS`（10–60000，默认 2000）可用于开发与测试调节轮询间隔。
 
 ## 本地存储
 
@@ -65,6 +79,9 @@ make desktop-dev      # 带热重载的开发应用
 make desktop-build    # 生产应用包与安装程序
 # make desktop-build DESKTOP_BUILD_ARGS=-skip-dmg
 make desktop-test     # Go 测试
+make desktop-smoke    # 端到端工作区 smoke test（快速，真实存储）
+make desktop-test-workspace  # 工作区单元 + 集成测试
+make desktop-test-heavy HEAVY_DIR=/path/on/a/big/volume   # 2.5 GiB 文件版本测试
 ```
 
 `go tool mygo vet`（`make check` 也会运行）会报告原生 UI 的常见错误，例如在视图函数体里只读取一次信号。
@@ -75,5 +92,6 @@ make desktop-test     # Go 测试
 
 - `main.go` —— 入口：打开本地服务，包装为原生 API 适配层，设置菜单并打开一个原生窗口。
 - `native_bridge.go` —— `nativeui.API` 适配层，封装 SQLite catalog、Perkeep 原件存储、云同步与系统文件面板。`ImportFile` 即旧的导入流水线去掉网络传输：准备媒体、写入原件与缩略图 blob、校验 SHA-256、写入 catalog。
-- `nativeui/` —— 视图代码：`app.go`（状态、数据加载、选择、导航）、`shell.go`、`library.go`、`filters.go`、`inspector*.go`、`upload.go`、`collections.go`、`settings.go`，以及用 MyGo 原生 UI 测试渲染并点击真实视图的测试（`go test ./nativeui`）和无需窗口即可导出 PNG 的渲染辅助。
+- `nativeui/` —— 视图代码：`app.go`（状态、数据加载、选择、导航）、`shell.go`、`library.go`、`filters.go`、`inspector*.go`、`workspaces.go`、`upload.go`、`collections.go`、`settings.go`，以及用 MyGo 原生 UI 测试渲染并点击真实视图的测试（`go test ./nativeui`）和无需窗口即可导出 PNG 的渲染辅助。
+- `workspace/` —— 文件夹监视器：轮询扫描、数据目录下的跟踪文件存储、稳定性判定、SHA-256 变化检测与版本导入，并包含单元测试。`workspace_bridge.go` 把它接到素材库导入器与合集工厂，并暴露给窗口。
 - `localstore/` —— SQLite catalog；`cloudsync/` —— S3 同步管理器；`storage.go`/`service.go` —— 数据目录解析、容量与生命周期。

@@ -66,11 +66,27 @@ func (a *App) sidebar() {
 					})
 				}
 			})
+			ui.SidebarSection("Workspaces", nil, func() {
+				ui.SidebarItem("workspace:new", iconPlus, "New workspace")
+				ui.Dynamic(func() {
+					for _, target := range a.workspaces.Get() {
+						value := target
+						item := ui.SidebarItem("workspace:"+value.ID, iconFolderOpen, value.Name)
+						count := a.workspaceCollectionCount(value.CollectionID)
+						item.Children(func() {
+							ui.Badge(fmt.Sprint(count))
+						})
+					}
+				})
+			})
 			ui.SidebarSection("Collections", nil, func() {
 				ui.SidebarItem("collection:new", iconPlus, "New collection")
 				ui.Dynamic(func() {
 					collections := a.library.Get().Collections
 					for _, collection := range collections {
+						if a.workspaceOwnsCollection(collection.ID) {
+							continue
+						}
 						value := collection
 						item := ui.SidebarItem("collection:"+value.ID, iconFolder, value.Name)
 						item.Children(func() {

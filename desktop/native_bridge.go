@@ -197,71 +197,95 @@ func (api *desktopAPI) DeleteCollection(ctx context.Context, id string) error {
 	return api.read(func() error { return api.service.store.DeleteCollection(ctx, id) })
 }
 
+// importedFile is what one import wrote into the library. The window only
+// needs the asset and the duplicate flag; the workspace watcher also needs the
+// content hash and size to record in its entries.
+type importedFile struct {
+	Asset     localstore.Asset
+	Duplicate bool
+	SHA256    string
+	Size      int64
+}
+
 // ImportFile imports a file of this computer into the library, as a new asset
+// or as a new version of versionOf, optionally into collectionID, under the
+// window's upload limit.
+func (api *desktopAPI) ImportFile(ctx context.Context, path, collectionID, versionOf string, progress func(done, total int64)) (nativeui.UploadResult, error) {
+	imported, err := api.service.importFile(ctx, path, collectionID, versionOf, api.service.maxUploadBytes, progress)
+	if err != nil {
+		return nativeui.UploadResult{}, err
+	}
+	return nativeui.UploadResult{Asset: imported.Asset, Duplicate: imported.Duplicate}, nil
+}
+
+// importFile imports a file of this computer into the library, as a new asset
 // or as a new version of versionOf, optionally into collectionID. It is the
 // chunk-upload pipeline of the webview shell without the wire: prepare the
 // media, store the original and the thumbnail as blobs, verify the checksum
-// and ingest the catalog entry.
-func (api *desktopAPI) ImportFile(ctx context.Context, path, collectionID, versionOf string, progress func(done, total int64)) (nativeui.UploadResult, error) {
-	service := api.service
+// and ingest the catalog entry. It streams the file instead of buffering it,
+// and it takes the service's read lock, so a storage migration cannot swap the
+// store or the blob store under it. maxBytes bounds the file for the caller:
+// the window keeps its configured upload limit, the workspace watcher passes
+// its own much larger one.
+func (service *DesktopService) importFile(ctx context.Context, path, collectionID, versionOf string, maxBytes int64, progress func(done, total int64)) (importedFile, error) {
 	filename, err := safeUploadFilename(filepath.Base(path))
 	if err != nil {
-		return nativeui.UploadResult{}, err
+		return importedFile{}, err
 	}
 	if collectionID != "" && !desktopUUIDPattern.MatchString(collectionID) {
-		return nativeui.UploadResult{}, fmt.Errorf("invalid collection identifier")
+		return importedFile{}, fmt.Errorf("invalid collection identifier")
 	}
 	if versionOf != "" && !desktopUUIDPattern.MatchString(versionOf) {
-		return nativeui.UploadResult{}, fmt.Errorf("invalid asset identifier")
+		return importedFile{}, fmt.Errorf("invalid asset identifier")
 	}
 	info, err := os.Stat(path)
 	if err != nil {
-		return nativeui.UploadResult{}, err
+		return importedFile{}, err
 	}
 	if !info.Mode().IsRegular() {
-		return nativeui.UploadResult{}, fmt.Errorf("%s is not a regular file", filename)
+		return importedFile{}, fmt.Errorf("%s is not a regular file", filename)
 	}
 	if info.Size() == 0 {
-		return nativeui.UploadResult{}, fmt.Errorf("%s is empty", filename)
+		return importedFile{}, fmt.Errorf("%s is empty", filename)
 	}
-	if info.Size() > service.maxUploadBytes {
-		return nativeui.UploadResult{}, fmt.Errorf("%s exceeds the %s upload limit", filename, humanBytes(service.maxUploadBytes))
+	if info.Size() > maxBytes {
+		return importedFile{}, fmt.Errorf("%s exceeds the %s upload limit", filename, humanBytes(maxBytes))
 	}
+	service.dataMutex.RLock()
+	defer service.dataMutex.RUnlock()
 	capacity, err := service.capacity()
 	if err != nil {
-		return nativeui.UploadResult{}, fmt.Errorf("storage capacity could not be checked: %w", err)
+		return importedFile{}, fmt.Errorf("storage capacity could not be checked: %w", err)
 	}
 	if capacity.State == "critical" {
-		return nativeui.UploadResult{}, fmt.Errorf("storage reserve is low; free space before importing")
+		return importedFile{}, fmt.Errorf("storage reserve is low; free space before importing")
 	}
 	prepared, thumbnail, err := media.Prepare(ctx, path, filename)
 	if err != nil {
-		return nativeui.UploadResult{}, fmt.Errorf("prepare %s: %w", filename, err)
+		return importedFile{}, fmt.Errorf("prepare %s: %w", filename, err)
 	}
 	file, err := os.Open(path)
 	if err != nil {
-		return nativeui.UploadResult{}, err
+		return importedFile{}, err
 	}
 	hasher := sha256.New()
 	source := io.Reader(io.TeeReader(file, hasher))
 	if progress != nil {
 		source = &progressReader{reader: source, total: info.Size(), progress: progress}
 	}
-	service.dataMutex.RLock()
-	defer service.dataMutex.RUnlock()
 	original, putErr := service.blobs.Put(ctx, source)
 	closeErr := file.Close()
 	if err := errors.Join(putErr, closeErr); err != nil {
-		return nativeui.UploadResult{}, err
+		return importedFile{}, err
 	}
 	if hex.EncodeToString(hasher.Sum(nil)) != original.Hash {
-		return nativeui.UploadResult{}, fmt.Errorf("%s changed while it was imported", filename)
+		return importedFile{}, fmt.Errorf("%s changed while it was imported", filename)
 	}
 	thumbnailRef := ""
 	if len(thumbnail) > 0 {
 		stored, err := service.blobs.Put(ctx, bytes.NewReader(thumbnail))
 		if err != nil {
-			return nativeui.UploadResult{}, err
+			return importedFile{}, err
 		}
 		thumbnailRef = stored.Ref
 	}
@@ -279,9 +303,9 @@ func (api *desktopAPI) ImportFile(ctx context.Context, path, collectionID, versi
 		CollectionID: collectionID,
 	})
 	if err != nil {
-		return nativeui.UploadResult{}, err
+		return importedFile{}, err
 	}
-	return nativeui.UploadResult{Asset: asset, Duplicate: duplicate}, nil
+	return importedFile{Asset: asset, Duplicate: duplicate, SHA256: original.Hash, Size: original.Size}, nil
 }
 
 // Thumbnail returns the thumbnail bytes of a version.

@@ -23,6 +23,7 @@ const cloudPollInterval = 5 * time.Second
 var settingsTabs = []struct{ ID, Label string }{
 	{ID: "metadata", Label: "Metadata"},
 	{ID: "storage", Label: "Local storage"},
+	{ID: "workspaces", Label: "Workspaces"},
 	{ID: "cloud", Label: "Cloud sync"},
 }
 
@@ -145,6 +146,7 @@ func (a *App) settingsSheet() {
 					ui.Show(func() bool { return a.settingsTab.Get() == "storage" }, func() {
 						a.settingsStorage(drafts.storage)
 					})
+					ui.Show(func() bool { return a.settingsTab.Get() == "workspaces" }, a.settingsWorkspaces)
 					ui.Show(func() bool { return a.settingsTab.Get() == "cloud" }, func() {
 						a.settingsCloud(drafts.cloud)
 					})

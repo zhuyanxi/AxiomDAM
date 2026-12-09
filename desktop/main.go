@@ -34,6 +34,7 @@ func main() {
 	}
 
 	application := nativeui.NewApp(newDesktopAPI(service))
+	service.setWorkspaceListener(application.WorkspaceChanged)
 	mygo.App.SetMenu(desktopMenu(application))
 
 	mygo.App.OnSecondInstance(func(args []string, workingDir string) {

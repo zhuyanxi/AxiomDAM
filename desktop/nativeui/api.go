@@ -12,6 +12,7 @@ import (
 
 	"github.com/axiomdam/axiomdam/desktop/cloudsync"
 	"github.com/axiomdam/axiomdam/desktop/localstore"
+	"github.com/axiomdam/axiomdam/desktop/workspace"
 	"github.com/axiomdam/axiomdam/internal/blobstore"
 )
 
@@ -134,6 +135,28 @@ type API interface {
 
 	// RunCloudSync runs the sync in mode "auto", "upload" or "download".
 	RunCloudSync(ctx context.Context, mode string) (cloudsync.Status, error)
+
+	// ListWorkspaces returns the local directories bound to the library, with
+	// their watcher state.
+	ListWorkspaces(ctx context.Context) ([]workspace.Workspace, error)
+
+	// CreateWorkspace binds path to the library under name and starts
+	// indexing it.
+	CreateWorkspace(ctx context.Context, name, path string) (workspace.Workspace, error)
+
+	// RemoveWorkspace stops watching a workspace; its collection and assets
+	// stay in the library.
+	RemoveWorkspace(ctx context.Context, id string) error
+
+	// SetWorkspacePaused pauses or resumes a workspace.
+	SetWorkspacePaused(ctx context.Context, id string, paused bool) (workspace.Workspace, error)
+
+	// ScanWorkspace asks for an immediate rescan of a workspace.
+	ScanWorkspace(ctx context.Context, id string) error
+
+	// OpenWorkspaceFolder opens the workspace's directory in the system file
+	// manager.
+	OpenWorkspaceFolder(ctx context.Context, id string) error
 }
 
 // Kinds are the file kinds the sidebar filters by.
