@@ -1,6 +1,6 @@
 module github.com/axiomdam/axiomdam/desktop
 
-go 1.27.3
+go 1.27.5
 
 require (
 	github.com/aws/aws-sdk-go-v2/config v1.32.17

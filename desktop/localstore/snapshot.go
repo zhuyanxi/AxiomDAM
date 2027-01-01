@@ -209,11 +209,10 @@ func (store *Store) RestoreSnapshot(ctx context.Context, path, expectedIdentity 
 }
 
 func openSnapshot(ctx context.Context, path string) (*sql.DB, error) {
-	absolute, err := filepath.Abs(path)
+	fileURL, err := sqliteFileURL(path)
 	if err != nil {
 		return nil, err
 	}
-	fileURL := (&url.URL{Scheme: "file", Path: filepath.ToSlash(absolute)}).String()
 	query := url.Values{}
 	query.Add("_pragma", "foreign_keys(1)")
 	database, err := sql.Open("sqlite", fileURL+"?"+query.Encode())

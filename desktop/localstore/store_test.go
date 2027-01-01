@@ -166,3 +166,23 @@ func TestSnapshotPreservesCatalogRevisionAndRestoresAtomically(t *testing.T) {
 		t.Fatalf("restore changed the synced revision: local=%d snapshot=%d err=%v", restoredRevision, snapshotRevision, err)
 	}
 }
+
+func TestFormatSQLiteFileURLHandlesWindowsDrivePaths(t *testing.T) {
+	for _, tc := range []struct {
+		input string
+		want  string
+	}{
+		{
+			input: "/tmp/private library/catalog.sqlite",
+			want:  "file:///tmp/private%20library/catalog.sqlite",
+		},
+		{
+			input: "C:/Users/runner/private library/catalog.sqlite",
+			want:  "file:///C:/Users/runner/private%20library/catalog.sqlite",
+		},
+	} {
+		if got := formatSQLiteFileURL(tc.input); got != tc.want {
+			t.Fatalf("formatSQLiteFileURL(%q) = %q, want %q", tc.input, got, tc.want)
+		}
+	}
+}

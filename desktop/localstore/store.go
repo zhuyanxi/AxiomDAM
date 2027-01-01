@@ -46,7 +46,10 @@ func Open(ctx context.Context, path string) (*Store, error) {
 	if err := os.Chmod(path, 0600); err != nil {
 		return nil, err
 	}
-	databaseURL := (&url.URL{Scheme: "file", Path: filepath.ToSlash(path)}).String()
+	databaseURL, err := sqliteFileURL(path)
+	if err != nil {
+		return nil, err
+	}
 	parameters := url.Values{}
 	for _, pragma := range []string{"foreign_keys(1)", "busy_timeout(5000)", "journal_mode(WAL)", "synchronous(FULL)"} {
 		parameters.Add("_pragma", pragma)
@@ -84,6 +87,24 @@ func (store *Store) Close() error {
 
 func (store *Store) Identity() string {
 	return store.identity
+}
+
+func sqliteFileURL(path string) (string, error) {
+	absolute, err := filepath.Abs(path)
+	if err != nil {
+		return "", err
+	}
+	return formatSQLiteFileURL(absolute), nil
+}
+
+// SQLite requires file:///C:/... on Windows; without the leading slash, Go's
+// url.URL emits file://C:/... and SQLite rejects "C:" as an invalid authority.
+func formatSQLiteFileURL(absolutePath string) string {
+	slashed := filepath.ToSlash(absolutePath)
+	if !strings.HasPrefix(slashed, "/") {
+		slashed = "/" + slashed
+	}
+	return (&url.URL{Scheme: "file", Path: slashed}).String()
 }
 
 func (store *Store) migrate(ctx context.Context) error {

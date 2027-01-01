@@ -61,7 +61,7 @@ Share records are still version-pinned, expiring and revocable in the catalog, a
 
 ## Build And Run
 
-Install Go 1.27.3 or newer. MyGo is pure Go: no cgo, no platform SDK, and no Node.js or frontend toolchain is needed for the desktop app. MyGo draws the native UI with Metal on macOS, Direct3D 11 on Windows and OpenGL on Linux, so nothing beyond the operating system is required at run time (GTK 4 on Linux).
+Install Go 1.27.5 or newer. MyGo is pure Go: no cgo, no platform SDK, and no Node.js or frontend toolchain is needed for the desktop app. MyGo draws the native UI with Metal on macOS, Direct3D 11 on Windows and OpenGL on Linux, so nothing beyond the operating system is required at run time (GTK 4 on Linux).
 
 The MyGo CLI is pinned as a Go tool in `go.mod`, so a clean checkout needs no separate installation:
 

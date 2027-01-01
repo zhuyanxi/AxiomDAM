@@ -63,7 +63,7 @@ Catalog 中的分享记录仍然保留版本固定、过期和可撤销语义，
 
 ## 构建与运行
 
-需要 Go 1.27.3 或更高版本。MyGo 是纯 Go：无需 cgo、平台 SDK，桌面端也不需要 Node.js 或前端工具链。MyGo 用 Metal（macOS）、Direct3D 11（Windows）和 OpenGL（Linux）绘制原生 UI，运行时除操作系统外无需额外组件（Linux 需要 GTK 4）。
+需要 Go 1.27.5 或更高版本。MyGo 是纯 Go：无需 cgo、平台 SDK，桌面端也不需要 Node.js 或前端工具链。MyGo 用 Metal（macOS）、Direct3D 11（Windows）和 OpenGL（Linux）绘制原生 UI，运行时除操作系统外无需额外组件（Linux 需要 GTK 4）。
 
 MyGo CLI 作为 Go tool 固定在 `go.mod` 中，全新检出无需单独安装：
 
