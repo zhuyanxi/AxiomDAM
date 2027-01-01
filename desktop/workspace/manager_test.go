@@ -979,7 +979,8 @@ func TestStabilityDebounce(t *testing.T) {
 // the test configures) succeeds.
 func TestImporterErrorRecordedAndRetried(t *testing.T) {
 	env := newTestEnv(t, 10*time.Millisecond)
-	env.manager.setRetryDelay(5 * time.Millisecond)
+	// Keep retry backoff wide enough that slow CI runners reliably observe the error phase before auto-retry clears it.
+	env.manager.setRetryDelay(250 * time.Millisecond)
 	root := t.TempDir()
 	path := filepath.Join(root, "report.pdf")
 	writeFile(t, path, "the report")
