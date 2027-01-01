@@ -33,9 +33,33 @@ docker compose up -d --wait
 
 `make init` creates the private `.env` after building the images, running the initializer as your current host user so the file remains yours. To build only, run `make docker-images VERSION=0.1.0`.
 
+### Run the Published Server Images
+
+Download and extract the matching `axiomdam_0.1.0_<os>_<arch>.tar.gz` from [GitHub Releases](https://github.com/zhuyanxi/AxiomDAM/releases). In the extracted directory, generate private credentials and start the published containers without building locally:
+
+```sh
+./axiomdam init
+AXIOMDAM_VERSION=v0.1.0 \
+AXIOMDAM_BACKEND_IMAGE=ghcr.io/zhuyanxi/axiomdam-api \
+AXIOMDAM_FRONTEND_IMAGE=ghcr.io/zhuyanxi/axiomdam-web \
+docker compose up -d --wait
+```
+
+Compose pulls the images automatically when they are not present locally. Anonymous pulls require both GHCR packages to be **Public**. After the first publish, check each package page and, if needed, change its visibility in package settings. This change cannot be reversed. Until a package is public, authenticate to GHCR with a token that has `read:packages` permission.
+
 ## Desktop GUI
 
 The MyGo v1.0.0-beta.6 desktop app uses MyGo's **native UI mode**: MyGo draws the window from Go, with no webview and no frontend build. It stores its SQLite catalog and Perkeep blobs on this computer and does not use the HTTP API service or PostgreSQL. Local folders can be bound as **workspaces**, where a watcher imports new files and turns edits into new asset versions automatically. Optional AWS S3 sync lets multiple desktop installations share a catalog and content-addressed blobs; it uses the standard AWS credential chain and detects concurrent-edit conflicts. Build/run steps and S3 permissions are in [desktop/README.md](desktop/README.md). Desktop share links are a Web-deployment feature; use the server deployment for links accessible on other devices.
+
+## Screenshots
+
+| Asset library | Version history |
+| --- | --- |
+| ![AxiomDAM desktop asset library](docs/images/library-grid.png) | ![Immutable asset version history](docs/images/asset-versions.png) |
+
+| Asset provenance | Watched workspaces |
+| --- | --- |
+| ![Directed asset provenance relationships](docs/images/asset-provenance.png) | ![Desktop workspaces monitoring local folders](docs/images/workspaces.png) |
 
 ## Import Local Folders
 

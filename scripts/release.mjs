@@ -36,6 +36,7 @@ for (const [system, arch] of platforms) {
     for (const filename of ['README.md', 'LICENSE', 'TRADEMARK.md', 'THIRD_PARTY_NOTICES.md', 'SECURITY.md', 'CHANGELOG.md', 'compose.yaml', '.env.example']) await cp(path.join(root, filename), path.join(stage, filename));
     await mkdir(path.join(stage, 'docs'), { recursive: true });
     for (const doc of publicDocs) await cp(path.join(root, 'docs', doc), path.join(stage, 'docs', doc));
+    await cp(path.join(root, 'docs/images'), path.join(stage, 'docs/images'), { recursive: true });
     await cp(path.join(root, 'bin/licenses'), path.join(stage, 'licenses'), { recursive: true });
     const archive = path.join(output, `${name}.tar.gz`);
     execute('tar', ['-czf', archive, '-C', stage, '.']);

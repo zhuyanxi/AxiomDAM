@@ -33,9 +33,33 @@ docker compose up -d --wait
 
 `make init` 会先构建镜像，再以当前宿主机用户运行初始化程序，创建权限受限且归当前用户所有的 `.env`。如只需打包镜像，可运行 `make docker-images VERSION=0.1.0`。
 
+### 使用已发布的 GHCR 镜像
+
+从 [GitHub Releases](https://github.com/zhuyanxi/AxiomDAM/releases) 下载并解压对应系统的 `axiomdam_0.1.0_<os>_<arch>.tar.gz`。在解压目录中生成私有凭据，然后直接启动已发布的容器，无需本地构建：
+
+```sh
+./axiomdam init
+AXIOMDAM_VERSION=v0.1.0 \
+AXIOMDAM_BACKEND_IMAGE=ghcr.io/zhuyanxi/axiomdam-api \
+AXIOMDAM_FRONTEND_IMAGE=ghcr.io/zhuyanxi/axiomdam-web \
+docker compose up -d --wait
+```
+
+本机尚无镜像时，Compose 会自动拉取。匿名拉取要求两个 GHCR 包都为 **Public**。首次发布后，请检查两个包的页面；如有包仍为 Private，在包设置中将其可见性改为 Public。该操作不可撤销。在包公开前，需使用具有 `read:packages` 权限的令牌登录 GHCR。
+
 ## 桌面 GUI
 
 基于 MyGo v1.0.0-beta.6 的桌面应用使用 MyGo 的**原生 UI（native UI）模式**：窗口由 MyGo 用 Go 绘制，不使用 webview，也没有前端构建。应用将 SQLite 素材目录和 Perkeep 原件保存在本机；不使用 HTTP API 服务或 PostgreSQL。可把本地文件夹绑定为**工作区（workspace）**：后台监视器自动导入新文件，并把文件修改保存为新版本。可选 AWS S3 同步支持多台桌面端共享目录和内容寻址原件，通过标准 AWS 凭证链授权，并在检测到并发修改时停止覆盖。构建步骤、S3 权限和冲突处理见[桌面端说明](desktop/README.md)。桌面分享链接属于 Web 部署功能；需要其他设备访问时请使用服务器部署版。
+
+## 界面截图
+
+| 素材库 | 版本历史 |
+| --- | --- |
+| ![AxiomDAM 桌面素材库](docs/images/library-grid.png) | ![不可变素材版本历史](docs/images/asset-versions.png) |
+
+| 素材来源关系 | 本地工作区监视 |
+| --- | --- |
+| ![有向素材来源关系](docs/images/asset-provenance.png) | ![桌面工作区监视本地文件夹](docs/images/workspaces.png) |
 
 ## 导入本地目录
 
