@@ -20,7 +20,10 @@ import (
 	"github.com/axiomdam/axiomdam/desktop/cloudsync"
 	"github.com/axiomdam/axiomdam/desktop/localstore"
 	"github.com/axiomdam/axiomdam/desktop/nativeui"
+	"github.com/axiomdam/axiomdam/internal/blobstore"
 )
+
+const testDesktopUploadLimit int64 = 1 << 20
 
 // testDesktopService opens a desktop service on a private library in a
 // temporary directory. NewDesktopService is driven through the same
@@ -33,12 +36,24 @@ func testDesktopService(t *testing.T) *DesktopService {
 	if err != nil {
 		t.Fatal(err)
 	}
+	service.maxUploadBytes = testDesktopUploadLimit
+	service.minFreeBytes = 0
+	service.capacitySource = testDesktopCapacitySource
 	t.Cleanup(func() {
 		if err := service.shutdown(); err != nil {
 			t.Error(err)
 		}
 	})
 	return service
+}
+
+func testDesktopCapacitySource() (blobstore.Capacity, error) {
+	return blobstore.Capacity{
+		TotalBytes:     64 << 30,
+		AvailableBytes: 32 << 30,
+		UsedPercent:   50,
+		AvailableFiles: 1 << 20,
+	}, nil
 }
 
 // testDesktopAPI opens a service and the native data-layer adapter the window
@@ -275,7 +290,7 @@ func TestDesktopAPIImportFileRejectsInvalidSources(t *testing.T) {
 	if _, err := api.ImportFile(ctx, source, "", "", nil); err == nil {
 		t.Fatal("a file over the upload limit was imported")
 	}
-	service.maxUploadBytes = 512 << 20
+	service.maxUploadBytes = testDesktopUploadLimit
 
 	service.minFreeBytes = 1 << 62
 	if _, err := api.ImportFile(ctx, source, "", "", nil); err == nil {
@@ -689,6 +704,7 @@ func TestDesktopStorageMigrationRejectsUnsafeTargets(t *testing.T) {
 
 func TestDesktopServiceCapacityAndFilenameSafety(t *testing.T) {
 	service := testDesktopService(t)
+	service.capacitySource = nil
 
 	capacity, err := service.capacity()
 	if err != nil || capacity.State == "" {

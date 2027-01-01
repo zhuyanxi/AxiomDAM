@@ -1102,6 +1102,11 @@ func TestImportProgressAndPhase(t *testing.T) {
 	}
 	close(release)
 	env.waitScan(t)
+	waitFor(t, "the workspace import to settle", func() bool {
+		record := env.workspace(t, ws.ID)
+		return record.Files == 1 && record.Phase == phaseIdle && record.Importing == "" &&
+			record.ImportDone == 0 && record.ImportTotal == 0
+	})
 	record = env.workspace(t, ws.ID)
 	if record.Phase != phaseIdle || record.Importing != "" || record.ImportDone != 0 || record.ImportTotal != 0 {
 		t.Fatalf("record after the import = %+v, want idle and cleared progress", record)

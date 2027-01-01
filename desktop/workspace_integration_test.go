@@ -75,6 +75,8 @@ func newWorkspaceMigrationTestEnv(t *testing.T) *workspaceTestEnv {
 
 func newWorkspaceTestEnvForService(t *testing.T, service *DesktopService) *workspaceTestEnv {
 	t.Helper()
+	service.minFreeBytes = 0
+	service.capacitySource = testDesktopCapacitySource
 	env := &workspaceTestEnv{t: t, service: service, api: newDesktopAPI(service), ctx: context.Background()}
 	t.Cleanup(func() {
 		if err := env.close(); err != nil {

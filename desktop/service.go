@@ -37,6 +37,7 @@ type DesktopService struct {
 	maxUploadBytes int64
 	minFreeBytes   uint64
 	warningPercent int
+	capacitySource func() (blobstore.Capacity, error)
 	cloudSync      *cloudsync.Manager
 	syncCancel     context.CancelFunc
 	// migrationMutex serializes storage migrations, which stop and restart the
@@ -125,6 +126,12 @@ func (service *DesktopService) stopAutoSync() {
 }
 
 func (service *DesktopService) capacity() (blobstore.Capacity, error) {
-	capacity, err := service.blobs.Capacity()
+	var capacity blobstore.Capacity
+	var err error
+	if service.capacitySource != nil {
+		capacity, err = service.capacitySource()
+	} else {
+		capacity, err = service.blobs.Capacity()
+	}
 	return capacity.Classify(service.minFreeBytes, uint64(service.maxUploadBytes), service.warningPercent), err
 }

@@ -66,6 +66,9 @@ func benchmarkDesktopService(b *testing.B) *DesktopService {
 	if err != nil {
 		b.Fatal(err)
 	}
+	service.maxUploadBytes = testDesktopUploadLimit
+	service.minFreeBytes = 0
+	service.capacitySource = testDesktopCapacitySource
 	b.Cleanup(func() {
 		if err := service.shutdown(); err != nil {
 			b.Error(err)
