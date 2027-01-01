@@ -63,6 +63,7 @@ func newWorkspaceMigrationTestEnv(t *testing.T) *workspaceTestEnv {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	t.Setenv("APPDATA", filepath.Join(home, "AppData", "Roaming"))
 	t.Setenv("AXIOMDAM_DESKTOP_DATA_DIR", "")
 	t.Setenv("AXIOMDAM_WORKSPACE_POLL_MS", workspaceTestPollMS)
 	service, err := NewDesktopService()

@@ -12,6 +12,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -607,7 +608,7 @@ func TestDesktopAPIStorageLocationAndMigration(t *testing.T) {
 		t.Fatalf("source catalog was not retained as a recovery copy: %v", err)
 	}
 	preferenceInfo, err := os.Stat(service.storagePref)
-	if err != nil || preferenceInfo.Mode().Perm() != 0600 {
+	if err != nil || (runtime.GOOS != "windows" && preferenceInfo.Mode().Perm() != 0600) {
 		t.Fatalf("storage preference is not private: %v %v", preferenceInfo, err)
 	}
 	preferred, managedByEnvironment, err := resolveStorageDirectory("", service.storagePref, service.defaultDataDir)

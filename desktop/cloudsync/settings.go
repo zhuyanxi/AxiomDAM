@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"unicode"
 )
@@ -116,6 +117,9 @@ func writePrivateJSON(path string, value any) error {
 	}
 	if err := os.Chmod(path, 0600); err != nil {
 		return err
+	}
+	if runtime.GOOS == "windows" {
+		return nil
 	}
 	directory, err := os.Open(filepath.Dir(path))
 	if err != nil {

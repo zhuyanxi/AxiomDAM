@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -1247,8 +1248,10 @@ func TestPersistenceReload(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if permissions := info.Mode().Perm(); permissions != 0600 {
-		t.Fatalf("workspace store permissions = %o, want 600", permissions)
+	if runtime.GOOS != "windows" {
+		if permissions := info.Mode().Perm(); permissions != 0600 {
+			t.Fatalf("workspace store permissions = %o, want 600", permissions)
+		}
 	}
 	if content, err := os.ReadFile(storePath); err != nil {
 		t.Fatal(err)

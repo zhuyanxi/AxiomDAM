@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -268,7 +269,7 @@ func TestSettingsNeverContainCredentialsAndValidateBucket(t *testing.T) {
 		t.Fatal("changing local AWS credentials should not create a different remote sync scope")
 	}
 	info, err := os.Stat(path)
-	if err != nil || info.Mode().Perm() != 0600 {
+	if err != nil || (runtime.GOOS != "windows" && info.Mode().Perm() != 0600) {
 		t.Fatalf("settings file permissions are not private: %v %v", info, err)
 	}
 	if _, err := (Settings{Enabled: true, Bucket: "Not A Bucket", Region: "us-west-2"}).Validate(); err == nil {

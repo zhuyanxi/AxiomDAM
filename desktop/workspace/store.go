@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 )
 
@@ -217,6 +218,9 @@ func writeJSONFile(path string, value any) error {
 	}
 	if err := os.Chmod(path, 0600); err != nil {
 		return err
+	}
+	if runtime.GOOS == "windows" {
+		return nil
 	}
 	handle, err := os.Open(directory)
 	if err != nil {
