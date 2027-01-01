@@ -34,7 +34,7 @@ const heavyBandSize = 4096
 //
 // Run it with a TMPDIR on a large volume:
 //
-//	TMPDIR=/Volumes/Extend1T/axiomdam-hv AXIOMDAM_WORKSPACE_HEAVY=1 \
+//	TMPDIR=/path/on/a/big/volume/axiomdam-hv AXIOMDAM_WORKSPACE_HEAVY=1 \
 //		go test ./ -run TestWorkspaceLargeFileVersion -timeout 25m -v
 func TestWorkspaceLargeFileVersion(t *testing.T) {
 	if os.Getenv("AXIOMDAM_WORKSPACE_HEAVY") != "1" {

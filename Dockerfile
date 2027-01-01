@@ -13,6 +13,7 @@ FROM nginx:1.29-alpine AS frontend-runtime
 COPY --from=frontend --chown=101:101 /src/web/dist/ /usr/share/nginx/html/
 COPY web/nginx.conf /etc/nginx/nginx.conf
 COPY LICENSE /usr/share/licenses/axiomdam/LICENSE
+COPY TRADEMARK.md /usr/share/licenses/axiomdam/TRADEMARK.md
 COPY THIRD_PARTY_NOTICES.md /usr/share/licenses/axiomdam/THIRD_PARTY_NOTICES.md
 COPY --from=frontend /out/licenses/npm /usr/share/licenses/axiomdam/npm
 USER 101:101
@@ -38,6 +39,7 @@ COPY --from=backend-build /out/licenses/go /licenses/go
 COPY --from=frontend /out/licenses/npm /licenses/npm
 COPY --from=backend-build --chown=65532:65532 /out/data /data
 COPY LICENSE /LICENSE
+COPY TRADEMARK.md /TRADEMARK.md
 USER 65532:65532
 ENV AXIOMDAM_ADDR=0.0.0.0:8080 AXIOMDAM_DATA_DIR=/data
 EXPOSE 8080

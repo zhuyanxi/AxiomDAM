@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { createReadStream } from 'node:fs';
+import { createReadStream, existsSync } from 'node:fs';
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -10,9 +10,13 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const metadata = JSON.parse(await readFile(path.join(root, 'web/package.json'), 'utf8'));
 const version = (process.argv.find((argument) => /^v?\d+\.\d+\.\d+/.test(argument)) ?? metadata.version).replace(/^v/, '');
 if (!/^\d+\.\d+\.\d+(-[a-zA-Z0-9.-]+)?$/.test(version)) throw new Error('Invalid release version');
+if (!existsSync(path.join(root, 'web/dist/index.html'))) {
+  throw new Error('Frontend build missing at web/dist/index.html; run `npm --prefix web run build` first');
+}
 const all = process.argv.includes('--all');
 const platforms = all ? [['linux', 'amd64'], ['linux', 'arm64'], ['darwin', 'amd64'], ['darwin', 'arm64']] : [[process.platform, process.arch === 'x64' ? 'amd64' : process.arch]];
 if (platforms.some(([system, arch]) => !['linux', 'darwin'].includes(system) || !['amd64', 'arm64'].includes(arch))) throw new Error('Supported release targets: Linux/macOS amd64/arm64');
+const publicDocs = ['API.md', 'OPERATIONS.md', 'ROADMAP.md'];
 const output = path.join(root, 'bin/release');
 await mkdir(output, { recursive: true });
 
@@ -29,8 +33,9 @@ for (const [system, arch] of platforms) {
   const stage = await mkdtemp(path.join(tmpdir(), 'axiomdam-release-'));
   try {
     execute('go', ['build', '-trimpath', '-ldflags', `-s -w -X main.version=${version}`, '-o', path.join(stage, 'axiomdam'), './cmd/axiomdam'], { CGO_ENABLED: '0', GOOS: system, GOARCH: arch });
-    for (const filename of ['README.md', 'LICENSE', 'THIRD_PARTY_NOTICES.md', 'SECURITY.md', 'CHANGELOG.md', 'compose.yaml', '.env.example']) await cp(path.join(root, filename), path.join(stage, filename));
-    await cp(path.join(root, 'docs'), path.join(stage, 'docs'), { recursive: true });
+    for (const filename of ['README.md', 'LICENSE', 'TRADEMARK.md', 'THIRD_PARTY_NOTICES.md', 'SECURITY.md', 'CHANGELOG.md', 'compose.yaml', '.env.example']) await cp(path.join(root, filename), path.join(stage, filename));
+    await mkdir(path.join(stage, 'docs'), { recursive: true });
+    for (const doc of publicDocs) await cp(path.join(root, 'docs', doc), path.join(stage, 'docs', doc));
     await cp(path.join(root, 'bin/licenses'), path.join(stage, 'licenses'), { recursive: true });
     const archive = path.join(output, `${name}.tar.gz`);
     execute('tar', ['-czf', archive, '-C', stage, '.']);

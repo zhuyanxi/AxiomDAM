@@ -15,8 +15,6 @@ jobs:
     needs: verify
     runs-on: ubuntu-latest
     timeout-minutes: 25
-    permissions:
-      contents: write
     steps:
       - uses: actions/checkout@v5
         with:
@@ -31,12 +29,81 @@ jobs:
         run: |
           npm --prefix web ci
           npm --prefix web run build
-      - name: Build archives, license texts, and checksums
+      - name: Build server archives and license texts
         run: node scripts/release.mjs "$GITHUB_REF_NAME" --all
+      - name: Upload server release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-server
+          path: bin/release/axiomdam_*.tar.gz
+          if-no-files-found: error
+
+  desktop-binaries:
+    needs: verify
+    name: Build desktop (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macos
+            os: macos-14
+            platform: darwin/universal
+          - name: linux
+            os: ubuntu-24.04
+            platform: linux/amd64,linux/arm64
+          - name: windows
+            os: windows-latest
+            platform: windows/amd64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: desktop/go.mod
+          cache: true
+          cache-dependency-path: desktop/go.sum
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Package desktop artifacts
+        run: node scripts/release-desktop.mjs "$GITHUB_REF_NAME" --platform "${{ matrix.platform }}"
+      - name: Upload desktop release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-desktop-${{ matrix.name }}
+          path: |
+            bin/release/axiomdam-desktop_*.dmg
+            bin/release/axiomdam-desktop_*.zip
+            bin/release/axiomdam-desktop_*.tar.gz
+            bin/release/axiomdam-desktop_*.deb
+            bin/release/axiomdam-desktop_*.rpm
+          if-no-files-found: error
+
+  publish:
+    needs: [binaries, desktop-binaries]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+      - name: Download release artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          path: release-assets
+          merge-multiple: true
+      - name: Generate unified SHA256SUMS
+        shell: bash
+        run: |
+          cd release-assets
+          LC_ALL=C sha256sum axiomdam* | sort -k2 > SHA256SUMS
+          cat SHA256SUMS
       - name: Publish GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" bin/release/*.tar.gz bin/release/SHA256SUMS --verify-tag --title "AxiomDAM $GITHUB_REF_NAME" --generate-notes
+        run: gh release create "$GITHUB_REF_NAME" release-assets/* --verify-tag --title "AxiomDAM $GITHUB_REF_NAME" --generate-notes
 
   images:
     needs: verify

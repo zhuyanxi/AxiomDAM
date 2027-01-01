@@ -111,6 +111,8 @@ The optional restore drill requires the local Compose installation and briefly s
 
 ## Release
 
-CI verifies Go tests with Postgres, the frontend production build, browser workflows, and dependency vulnerabilities. Tagging `v*` builds Linux/macOS binaries, checksum files, third-party notices, and separate `axiomdam-api` and `axiomdam-web` OCI images in GitHub Container Registry. Publishing requires your own Git repository and GitHub Actions credentials; no external publication happens during local setup.
+CI verifies Go tests with Postgres, the frontend production build, browser workflows, and dependency vulnerabilities. Tagging `v*` builds Linux/macOS server binaries, native desktop packages (macOS/Windows/Linux), checksum files, third-party notices, and separate `axiomdam-api` and `axiomdam-web` OCI images in GitHub Container Registry. Publishing requires your own Git repository and GitHub Actions credentials; no external publication happens during local setup.
 
-MIT licensed. Third-party components retain their respective licenses; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+## License, Brand, And Contributing
+
+MIT licensed; see [LICENSE](LICENSE). Third-party components retain their respective licenses; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). The MIT License does not grant trademark or official-branding rights; modified distributions and third-party services must follow [TRADEMARK.md](TRADEMARK.md). This project is maintained on a best-effort basis; see [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request.

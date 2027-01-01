@@ -111,6 +111,8 @@ Postgres 集成测试会创建独立的临时 schema，因此需要创建 schema
 
 ## 发布
 
-CI 会验证带 Postgres 的 Go 测试、前端生产构建、浏览器工作流和依赖漏洞。推送 `v*` 格式的标签会构建 Linux/macOS 二进制、校验和、第三方许可文件，并分别发布 `axiomdam-api` 和 `axiomdam-web` OCI 镜像到 GitHub Container Registry。发布需要你自己的 Git 仓库和 GitHub Actions 权限；本地开发不会自动向外部发布。
+CI 会验证带 Postgres 的 Go 测试、前端生产构建、浏览器工作流和依赖漏洞。推送 `v*` 格式的标签会构建 Linux/macOS 服务端二进制、原生桌面端安装包（macOS/Windows/Linux）、校验和、第三方许可文件，并分别发布 `axiomdam-api` 和 `axiomdam-web` OCI 镜像到 GitHub Container Registry。发布需要你自己的 Git 仓库和 GitHub Actions 权限；本地开发不会自动向外部发布。
 
-本项目使用 MIT 许可证。第三方组件仍适用各自的许可证，详见[第三方许可说明](THIRD_PARTY_NOTICES.md)。
+## 许可证、品牌与贡献
+
+本项目代码使用 MIT 许可证，详见 [LICENSE](LICENSE)；第三方组件仍适用各自的许可证，详见[第三方许可说明](THIRD_PARTY_NOTICES.md)。MIT 许可证不授予商标或官方品牌背书权利，衍生发行版及第三方托管服务请遵守 [TRADEMARK.md](TRADEMARK.md)。本项目按尽力而为方式维护，提交 PR 前请先阅读 [CONTRIBUTING.md](CONTRIBUTING.md)。
