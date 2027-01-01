@@ -132,7 +132,7 @@ func (a *App) settingsSheet() {
 	a.watchSettings()
 	ui.Dialog(a.settingsOpen, func(panel ui.Element) {
 		panel.Label("Settings")
-		panel.Style(s.Of(s.Width(760), s.MaxWidth(s.Percent(94)), s.Height(640),
+		panel.Style(s.Of(s.Width(760), s.MaxWidth(s.Percent(94)), s.Height(760),
 			s.MaxHeight(s.Percent(92)), s.Padding(0), s.Gap(0), s.Direction(s.Vertical)))
 
 		drafts := &settingsDrafts{

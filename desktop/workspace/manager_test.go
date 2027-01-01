@@ -541,6 +541,10 @@ func TestInitialScanImportsExistingFiles(t *testing.T) {
 	writeFile(t, filepath.Join(root, "nested", "banana.bin"), strings.Repeat("b", 200))
 
 	ws := env.create(t, "Shoots", root, 2)
+	waitFor(t, "the initial workspace scan to settle", func() bool {
+		record := env.workspace(t, ws.ID)
+		return record.Files == 2 && record.Phase == phaseIdle
+	})
 
 	record := env.workspace(t, ws.ID)
 	if record.Files != 2 || record.Missing != 0 || record.Versions != 0 {
