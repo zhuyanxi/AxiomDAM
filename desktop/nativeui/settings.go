@@ -69,6 +69,7 @@ type settingsCloudDraft struct {
 	enabled  *ui.Signal[bool]
 	bucket   *ui.Signal[string]
 	region   *ui.Signal[string]
+	endpoint *ui.Signal[string]
 	prefix   *ui.Signal[string]
 	profile  *ui.Signal[string]
 	autoSync *ui.Signal[bool]
@@ -89,6 +90,7 @@ func newSettingsCloudDraft(settings *cloudsync.Settings) *settingsCloudDraft {
 		enabled:  ui.NewSignal(values.Enabled),
 		bucket:   ui.NewSignal(values.Bucket),
 		region:   ui.NewSignal(values.Region),
+		endpoint: ui.NewSignal(values.Endpoint),
 		prefix:   ui.NewSignal(values.Prefix),
 		profile:  ui.NewSignal(values.Profile),
 		autoSync: ui.NewSignal(values.AutoSync),
@@ -105,6 +107,7 @@ func (drafts *settingsCloudDraft) seed(settings *cloudsync.Settings) {
 	drafts.enabled.Set(settings.Enabled)
 	drafts.bucket.Set(settings.Bucket)
 	drafts.region.Set(settings.Region)
+	drafts.endpoint.Set(settings.Endpoint)
 	drafts.prefix.Set(settings.Prefix)
 	drafts.profile.Set(settings.Profile)
 	drafts.autoSync.Set(settings.AutoSync)
@@ -116,6 +119,7 @@ func (drafts *settingsCloudDraft) settings() cloudsync.Settings {
 		Enabled:  drafts.enabled.Peek(),
 		Bucket:   drafts.bucket.Peek(),
 		Region:   drafts.region.Peek(),
+		Endpoint: drafts.endpoint.Peek(),
 		Prefix:   drafts.prefix.Peek(),
 		Profile:  drafts.profile.Peek(),
 		AutoSync: drafts.autoSync.Peek(),
@@ -128,7 +132,7 @@ func (a *App) settingsSheet() {
 	a.watchSettings()
 	ui.Dialog(a.settingsOpen, func(panel ui.Element) {
 		panel.Label("Settings")
-		panel.Style(s.Of(s.Width(760), s.MaxWidth(s.Percent(94)), s.Height(560),
+		panel.Style(s.Of(s.Width(760), s.MaxWidth(s.Percent(94)), s.Height(640),
 			s.MaxHeight(s.Percent(92)), s.Padding(0), s.Gap(0), s.Direction(s.Vertical)))
 
 		drafts := &settingsDrafts{
@@ -372,14 +376,14 @@ func (a *App) settingsCloud(draft *settingsCloudDraft) {
 		return a.cloudLoading.Get() && a.cloudSettings.Get() == nil
 	}, func() { settingsLoading("Reading the cloud sync settings…") })
 
-	ui.Checkbox(draft.enabled, "Enable AWS sync").Disabled(func() bool { return draft.busy.Get() })
+	ui.Checkbox(draft.enabled, "Enable S3 sync").Disabled(func() bool { return draft.busy.Get() })
 	ui.Box().Style(s.Columns(s.Repeat(2, s.Fr(1))), s.GapX(14), s.GapY(10)).Children(func() {
 		fieldColumn("S3 bucket", func() {
 			ui.TextInput(draft.bucket).Placeholder("my-private-assets").Label("S3 bucket").
 				Disabled(func() bool { return draft.busy.Get() })
 		})
-		fieldColumn("AWS region", func() {
-			ui.TextInput(draft.region).Placeholder("us-west-2").Label("AWS region").
+		fieldColumn("S3 signing region", func() {
+			ui.TextInput(draft.region).Placeholder("us-west-2 or auto").Label("S3 signing region").
 				Disabled(func() bool { return draft.busy.Get() })
 		})
 		fieldColumn("Object prefix", func() {
@@ -390,7 +394,12 @@ func (a *App) settingsCloud(draft *settingsCloudDraft) {
 			ui.TextInput(draft.profile).Placeholder("default").Label("AWS profile").
 				Disabled(func() bool { return draft.busy.Get() })
 		})
+		fieldColumn("S3-compatible endpoint (optional)", func() {
+			ui.TextInput(draft.endpoint).Placeholder("https://<account>.r2.cloudflarestorage.com").Label("S3-compatible endpoint").
+				Disabled(func() bool { return draft.busy.Get() })
+		})
 	})
+	ui.Text("Leave blank for AWS S3. Compatible endpoints use path-style requests; HTTP is allowed only for localhost MinIO.").Style(styleSmallMuted)
 	ui.Checkbox(draft.autoSync, "Automatically sync while AxiomDAM is open").Disabled(func() bool {
 		return draft.busy.Get() || !draft.enabled.Get()
 	})

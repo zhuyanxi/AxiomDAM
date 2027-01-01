@@ -9,16 +9,16 @@ The native workbench covers:
 - Library navigation by section (all assets, favorites, shared, trash), file type, collection and tag, with live counts from the catalog.
 - A virtualized grid or row list of assets with real thumbnails, selection, pagination and context menus.
 - Search plus file type, tag, custom-field and date filters, sort orders, and a "Clear filters" action.
-- An asset inspector with an image/video preview, editable title, description, favorite, tags, custom fields and collections; version history (make a version current, import a new version, save any version); and derived-from/used-in relationships.
+- An asset inspector with an image/video preview, first-page PDF and SVG thumbnails, editable title, description, favorite, tags, custom fields and collections; version history (make a version current, import a new version, save any version); and derived-from/used-in relationships.
 - Import with the system file panel or OS drag and drop, per-file status, progress, duplicates, retry and cancellation.
 - Bulk trash/restore, add to collection, collection create/delete, and the trash workflow.
 - Workspaces: bind a local folder to the library; a background watcher imports the files already there, adds new files, turns edits into new versions and marks files that disappear as missing, with a collection per workspace, pause/resume/rescan/remove and import progress.
-- Library settings: metadata summary and NDJSON export, the local storage location (open it, move the library), and optional AWS S3 sync (settings, connection test, sync now, upload/download with confirmations).
+- Library settings: metadata summary and NDJSON export, the local storage location (open it, move the library), and optional S3-compatible sync (settings, connection test, sync now, upload/download with confirmations).
 - Native menu bar, keyboard shortcuts, system light/dark theme, and toasts for results and failures.
 
 Files are read in-process from the Perkeep blob store, so nothing listens on the network. The window is a single Go binary of a few megabytes; it opens at once and does not need a web engine at run time.
 
-Not in this pass: creating and previewing share links (the local preview links were a webview-only feature; the Shared section still lists assets that have active share records), in-app audio/PDF/design previews (those show their thumbnail and a note; video uses the system media framework), and an adjustable splitter for the inspector and sidebar.
+Not in this pass: creating and previewing share links (the local preview links were a webview-only feature; the Shared section still lists assets that have active share records), in-app audio or design previews (those show a note; PDFs show a generated first-page thumbnail but have no multipage viewer; video uses the system media framework), and an adjustable splitter for the inspector and sidebar.
 
 ## Workspaces
 
@@ -45,9 +45,9 @@ Set `AXIOMDAM_DESKTOP_DATA_DIR` to use another local directory. Keep the catalog
 
 To change the location in the app, open **Settings → Local storage**. It shows the current and default directories and opens the current directory in Finder, File Explorer, or the Linux desktop's default file manager. Enter a destination and choose **Move data and use this location**. The destination must be empty and separate from the current data and settings directories. Finish or cancel active imports first. AxiomDAM pauses automatic sync, copies the complete local data directory, reopens and verifies the catalog and Perkeep store, then switches to the new location. The old directory is retained as a recovery copy; remove it manually after verifying the migrated library. The selected path is stored outside the data directory and used on the next launch. `AXIOMDAM_DESKTOP_DATA_DIR` takes precedence and makes the path read-only in Settings.
 
-## Optional AWS S3 Sync
+## Optional S3-Compatible Sync
 
-Open **Settings → Cloud sync**, enable cloud sync, then enter an existing S3 bucket, its region, and an optional object prefix. An optional AWS profile selects credentials from the standard AWS shared config/credentials files; environment credentials and supported role providers also work. The app never asks for or stores an access key or secret key. Configure encryption on the bucket itself.
+Open **Settings → Cloud sync**, enable cloud sync, then enter an existing S3 bucket, its region, and an optional object prefix. Leave the S3-compatible endpoint blank for AWS S3, or enter an HTTPS endpoint for Cloudflare R2, Backblaze B2, or a remote MinIO service. HTTP endpoints are allowed only on localhost for development MinIO. Compatible endpoints use path-style requests. An optional AWS profile selects credentials from the standard AWS shared config/credentials files; environment credentials and supported role providers also work. The app never asks for or stores an access key or secret key. Configure encryption on the bucket itself.
 
 Grant the selected AWS identity `s3:ListBucket` for the bucket and `s3:GetObject`/`s3:PutObject` for the configured prefix. The app does not need `s3:DeleteObject`, does not create buckets, and never deletes old generations or blobs. Configure AWS credentials and S3 lifecycle/retention policies outside AxiomDAM; old catalog generations and unreferenced blobs can increase bucket storage over time.
 

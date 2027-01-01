@@ -94,7 +94,7 @@ func newFakeAPI() *fakeAPI {
 				Collections: []localstore.Collection{collection, other},
 			},
 			Storage: mustCapacity(),
-			Session: Session{Version: "0.1.0", LibraryID: "library-test", MaxUploadBytes: 512 << 20},
+			Session: Session{Version: "0.2.0", LibraryID: "library-test", MaxUploadBytes: 512 << 20},
 		},
 		assets:      assets,
 		collections: []localstore.Collection{collection, other},

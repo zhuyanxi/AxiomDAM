@@ -26,7 +26,15 @@ function execute(command, arguments_, environment = {}) {
 }
 
 execute(process.execPath, ['scripts/licenses.mjs']);
-execute('go', ['run', 'github.com/google/go-licenses/v2@v2.0.1', 'save', './cmd/axiomdam', '--save_path=bin/licenses/go', '--ignore=github.com/axiomdam/axiomdam', '--force']);
+execute('go', ['run', 'github.com/google/go-licenses/v2@v2.0.1', 'save', './cmd/axiomdam', '--save_path=bin/licenses/go', '--ignore=github.com/axiomdam/axiomdam', '--ignore=github.com/timzifer/cera/internal/stdfont', '--force']);
+const ceraModule = spawnSync('go', ['list', '-m', '-f', '{{.Dir}}', 'github.com/timzifer/cera'], { cwd: root, encoding: 'utf8' });
+if (ceraModule.status !== 0 || !ceraModule.stdout.trim()) throw new Error('Could not locate the Cera module for its bundled font licenses');
+const ceraFontLicenseSource = path.join(ceraModule.stdout.trim(), 'internal/stdfont');
+const ceraFontLicenseDestination = path.join(root, 'bin/licenses/go/cera-standard-fonts');
+await mkdir(ceraFontLicenseDestination, { recursive: true });
+for (const filename of ['LICENSE-DejaVu', 'LICENSE-TeXGyre']) {
+  await cp(path.join(ceraFontLicenseSource, filename), path.join(ceraFontLicenseDestination, filename));
+}
 const checksums = [];
 for (const [system, arch] of platforms) {
   const name = `axiomdam_${version}_${system}_${arch}`;

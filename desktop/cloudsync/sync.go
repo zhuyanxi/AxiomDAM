@@ -67,7 +67,7 @@ func NewManager(dataDir string, catalogStore Catalog, blobStore BlobStore, facto
 
 func NewDefaultManager(dataDir string, catalogStore Catalog, blobStore BlobStore) *Manager {
 	return NewManager(dataDir, catalogStore, blobStore, func(ctx context.Context, settings Settings) (ObjectStore, error) {
-		return NewS3ObjectStore(ctx, settings.Region, settings.Profile)
+		return NewS3ObjectStoreWithEndpoint(ctx, settings.Region, settings.Profile, settings.Endpoint)
 	})
 }
 

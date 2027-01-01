@@ -23,7 +23,7 @@ import (
 	"github.com/joho/godotenv"
 )
 
-var version = "0.1.0"
+var version = "0.2.0"
 
 func main() {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))

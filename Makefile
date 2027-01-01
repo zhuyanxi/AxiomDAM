@@ -1,6 +1,6 @@
 .PHONY: build frontend docker-images init import gc test test-integration test-log-privacy e2e check dev-up dev-down desktop-dev desktop-build desktop-run desktop-doctor desktop-test desktop-smoke desktop-test-workspace desktop-test-heavy
 
-VERSION ?= 0.1.0
+VERSION ?= 0.2.0
 IMAGE_PREFIX ?= axiomdam
 BACKEND_IMAGE ?= $(IMAGE_PREFIX)-api
 FRONTEND_IMAGE ?= $(IMAGE_PREFIX)-web

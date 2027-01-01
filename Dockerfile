@@ -28,9 +28,10 @@ COPY cmd ./cmd
 COPY internal ./internal
 COPY web/embed.go ./web/embed.go
 COPY --from=frontend /src/web/dist ./web/dist
-ARG VERSION=0.1.0
+ARG VERSION=0.2.0
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.version=${VERSION#v}" -o /out/axiomdam ./cmd/axiomdam
-RUN go run github.com/google/go-licenses/v2@v2.0.1 save ./cmd/axiomdam --save_path=/out/licenses/go --ignore=github.com/axiomdam/axiomdam
+RUN go run github.com/google/go-licenses/v2@v2.0.1 save ./cmd/axiomdam --save_path=/out/licenses/go --ignore=github.com/axiomdam/axiomdam --ignore=github.com/timzifer/cera/internal/stdfont
+RUN cera_module="$(go list -m -f '{{.Dir}}' github.com/timzifer/cera)" && mkdir -p /out/licenses/go/cera-standard-fonts && cp "$cera_module/internal/stdfont/LICENSE-DejaVu" "$cera_module/internal/stdfont/LICENSE-TeXGyre" /out/licenses/go/cera-standard-fonts/
 RUN mkdir -p /out/data && chmod 0700 /out/data
 
 FROM gcr.io/distroless/static-debian13:nonroot AS backend-runtime

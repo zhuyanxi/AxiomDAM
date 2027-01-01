@@ -18,7 +18,7 @@ assets.example.com {
 4. Configure DNS and firewall ports 80/443 for certificate issuance and HTTPS. Keep the app and Postgres ports closed externally. Add edge per-client limits and a storage quota. Set reverse-proxy request timeouts to accommodate large uploads.
 5. Verify `/readyz` and sign in over the real HTTPS origin. Cookies must have Secure, HttpOnly, SameSite=Strict, and `__Host-` naming. `AXIOMDAM_PUBLIC_URL` must be the exact browser origin, including a nonstandard port if used. Arbitrary paths and HTTP on non-loopback hosts are rejected.
 
-For verified GHCR images, set `AXIOMDAM_BACKEND_IMAGE=ghcr.io/OWNER/REPOSITORY-api`, `AXIOMDAM_FRONTEND_IMAGE=ghcr.io/OWNER/REPOSITORY-web`, and `AXIOMDAM_VERSION=v0.1.0` in `.env`. Then run `docker compose pull` and `docker compose up -d --wait`. Do not deploy `latest` without reviewing an upgrade.
+For verified GHCR images, set `AXIOMDAM_BACKEND_IMAGE=ghcr.io/OWNER/REPOSITORY-api`, `AXIOMDAM_FRONTEND_IMAGE=ghcr.io/OWNER/REPOSITORY-web`, and `AXIOMDAM_VERSION=v0.2.0` in `.env`. Then run `docker compose pull` and `docker compose up -d --wait`. Do not deploy `latest` without reviewing an upgrade.
 
 ## Data Layout
 

@@ -11,7 +11,7 @@
 - 自适应网格和列表视图、收藏、素材集、标签、自定义字段和批量操作。
 - 支持搜索标题、文件名、描述和标签，并可按文件类型、标签、素材集和日期筛选。
 - 支持自定义字段精确筛选，并按常用字段和值聚合展示 facets。
-- 为 JPEG、PNG、GIF 和 WebP 自动校正 EXIF 方向并生成缩略图；可播放浏览器支持的视频和音频格式。
+- 为 JPEG、PNG、GIF 和 WebP 自动校正 EXIF 方向并生成缩略图；另支持有界的 PDF 首页与 SVG 子集缩略图；可播放浏览器支持的视频和音频格式。
 - 不可变的版本历史、支持 HTTP Range 的原件下载，以及版本恢复。
 - 有向的 `derived_from` 和 `used_in` 素材关系，支持正反向浏览，并阻止导出来源形成循环。
 - 可设置过期时间、随时撤销，并固定到特定版本和标题的分享链接。
@@ -19,7 +19,7 @@
 - 真实磁盘容量告警，以及默认仅预演、需显式指定回收站保留期的离线垃圾回收。
 - 私有所有者登录、HttpOnly 会话、CSRF 防护、上传大小限制、请求限流和元数据导出。
 
-本产品定位为**单所有者、单实例**部署，不包含协作、任意文件夹监听、AI 分析、云盘导入、Adobe 插件、S3 存储或图数据库。应用直接嵌入 Perkeep 官方存储库，无需单独运行 Perkeep 服务。Postgres 是素材元数据和搜索的权威数据源。不支持预览的格式仍可作为原件保存和下载，不会伪造预览。
+Server/Web 产品定位为**单所有者、单实例**服务，不包含协作、后台文件夹监视、AI 分析、云盘导入、Adobe 插件、S3 存储或图数据库。桌面端使用独立的本地素材库，提供本地文件夹工作区和可选的 S3 兼容同步；不会连接或同步 Server catalog。应用直接嵌入 Perkeep 官方存储库，无需单独运行 Perkeep 服务。Postgres 是 Server 的素材元数据和搜索权威数据源。不支持预览的格式仍可作为原件保存和下载，不会伪造预览。
 
 ## 快速开始
 
@@ -31,15 +31,15 @@ make init
 docker compose up -d --wait
 ```
 
-`make init` 会先构建镜像，再以当前宿主机用户运行初始化程序，创建权限受限且归当前用户所有的 `.env`。如只需打包镜像，可运行 `make docker-images VERSION=0.1.0`。
+`make init` 会先构建镜像，再以当前宿主机用户运行初始化程序，创建权限受限且归当前用户所有的 `.env`。如只需打包镜像，可运行 `make docker-images VERSION=0.2.0`。
 
 ### 使用已发布的 GHCR 镜像
 
-从 [GitHub Releases](https://github.com/zhuyanxi/AxiomDAM/releases) 下载并解压对应系统的 `axiomdam_0.1.0_<os>_<arch>.tar.gz`。在解压目录中生成私有凭据，然后直接启动已发布的容器，无需本地构建：
+从 [GitHub Releases](https://github.com/zhuyanxi/AxiomDAM/releases) 下载并解压对应系统的 `axiomdam_0.2.0_<os>_<arch>.tar.gz`。在解压目录中生成私有凭据，然后直接启动已发布的容器，无需本地构建：
 
 ```sh
 ./axiomdam init
-AXIOMDAM_VERSION=v0.1.0 \
+AXIOMDAM_VERSION=v0.2.0 \
 AXIOMDAM_BACKEND_IMAGE=ghcr.io/zhuyanxi/axiomdam-api \
 AXIOMDAM_FRONTEND_IMAGE=ghcr.io/zhuyanxi/axiomdam-web \
 docker compose up -d --wait
@@ -49,7 +49,7 @@ docker compose up -d --wait
 
 ## 桌面 GUI
 
-基于 MyGo v1.0.0-beta.6 的桌面应用使用 MyGo 的**原生 UI（native UI）模式**：窗口由 MyGo 用 Go 绘制，不使用 webview，也没有前端构建。应用将 SQLite 素材目录和 Perkeep 原件保存在本机；不使用 HTTP API 服务或 PostgreSQL。可把本地文件夹绑定为**工作区（workspace）**：后台监视器自动导入新文件，并把文件修改保存为新版本。可选 AWS S3 同步支持多台桌面端共享目录和内容寻址原件，通过标准 AWS 凭证链授权，并在检测到并发修改时停止覆盖。构建步骤、S3 权限和冲突处理见[桌面端说明](desktop/README.md)。桌面分享链接属于 Web 部署功能；需要其他设备访问时请使用服务器部署版。
+基于 MyGo v1.0.0-beta.6 的桌面应用使用 MyGo 的**原生 UI（native UI）模式**：窗口由 MyGo 用 Go 绘制，不使用 webview，也没有前端构建。应用将 SQLite 素材目录和 Perkeep 原件保存在本机；不使用 HTTP API 服务或 PostgreSQL。可把本地文件夹绑定为**工作区（Workspace）**：后台监视器自动导入新文件，并把文件修改保存为新版本。可选 S3 兼容同步支持 AWS S3、R2、B2 和 MinIO endpoint，通过标准 AWS 凭证链授权，并在检测到并发修改时停止覆盖。桌面端还会生成有界的 PDF 首页和 SVG 子集缩略图。构建步骤、endpoint 配置、S3 权限和冲突处理见[桌面端说明](desktop/README.md)。桌面分享链接属于 Web 部署功能；需要其他设备访问时请使用服务器部署版。
 
 ## 界面截图
 
@@ -126,7 +126,7 @@ Postgres 集成测试会创建独立的临时 schema，因此需要创建 schema
 | `AXIOMDAM_STORAGE_WARN_PERCENT` | 默认 `85`；磁盘使用率告警阈值，可配置为 50 到 99。 |
 | `AXIOMDAM_PORT` | Compose 宿主机端口，默认 `8080`，仅绑定本机回环地址。 |
 | `POSTGRES_PORT` | Compose 本地 Postgres 端口，默认 `54328`，仅绑定本机回环地址。 |
-| `AXIOMDAM_VERSION` | Compose 镜像标签，默认 `0.1.0`。 |
+| `AXIOMDAM_VERSION` | Compose 镜像标签，默认 `0.2.0`。 |
 | `AXIOMDAM_BACKEND_IMAGE` | 后端镜像名称，默认 `axiomdam-api`。 |
 | `AXIOMDAM_FRONTEND_IMAGE` | 前端镜像名称，默认 `axiomdam-web`。 |
 | `AXIOMDAM_TRUST_PROXY_HEADERS` | 默认 `false`；Compose 仅为内部 Nginx 到 API 的代理链路启用。 |

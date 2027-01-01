@@ -36,7 +36,7 @@ func TestSettingsSheet(t *testing.T) {
 		t.Fatalf("tab %q, want metadata", app.settingsTab.Peek())
 	}
 	// The metadata tab summarizes the library and the session.
-	for _, text := range []string{"0.1.0", "library-test", "Assets", "Originals", "Disk available", "Disk usage"} {
+	for _, text := range []string{"0.2.0", "library-test", "Assets", "Originals", "Disk available", "Disk usage"} {
 		if !tt.HasText(text) {
 			t.Errorf("the metadata tab does not show %q; texts: %q", text, tt.Texts())
 		}
@@ -135,7 +135,7 @@ func TestSettingsCloudSync(t *testing.T) {
 		t.Fatalf("tab %q, want cloud", app.settingsTab.Peek())
 	}
 	for _, text := range []string{
-		"Enable AWS sync", "S3 bucket", "AWS region", "Object prefix", "AWS profile",
+		"Enable S3 sync", "S3 bucket", "S3 signing region", "Object prefix", "AWS profile", "S3-compatible endpoint",
 		"Automatically sync while AxiomDAM is open", "Test connection", "Save settings",
 		"Sync now", "Upload this computer", "Download cloud copy",
 	} {
@@ -151,7 +151,7 @@ func TestSettingsCloudSync(t *testing.T) {
 	}
 
 	// The actions are off until sync is enabled.
-	if err := tt.Click("Enable AWS sync"); err != nil {
+	if err := tt.Click("Enable S3 sync"); err != nil {
 		t.Fatalf("enable sync: %v", err)
 	}
 	tt.Frame()
@@ -193,6 +193,19 @@ func TestSettingsCloudSync(t *testing.T) {
 	tt.Advance(2 * cloudPollInterval)
 	if api.statusCalls != closed {
 		t.Errorf("the status was polled after the sheet closed: %d calls, was %d", api.statusCalls, closed)
+	}
+}
+
+func TestSettingsCloudDraftKeepsCompatibleEndpoint(t *testing.T) {
+	settings := &cloudsync.Settings{Endpoint: "https://account-id.r2.cloudflarestorage.com", Prefix: "axiomdam"}
+	draft := newSettingsCloudDraft(settings)
+	if got := draft.settings().Endpoint; got != settings.Endpoint {
+		t.Fatalf("draft endpoint %q, want %q", got, settings.Endpoint)
+	}
+	next := &cloudsync.Settings{Endpoint: "http://localhost:9000", Prefix: "axiomdam"}
+	draft.seed(next)
+	if got := draft.settings().Endpoint; got != next.Endpoint {
+		t.Fatalf("seeded endpoint %q, want %q", got, next.Endpoint)
 	}
 }
 

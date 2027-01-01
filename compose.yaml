@@ -2,7 +2,7 @@ name: axiomdam
 
 services:
   app:
-    image: ${AXIOMDAM_BACKEND_IMAGE:-axiomdam-api}:${AXIOMDAM_VERSION:-0.1.0}
+    image: ${AXIOMDAM_BACKEND_IMAGE:-axiomdam-api}:${AXIOMDAM_VERSION:-0.2.0}
     pull_policy: missing
     restart: unless-stopped
     expose:
@@ -38,7 +38,7 @@ services:
         max-file: "3"
 
   web:
-    image: ${AXIOMDAM_FRONTEND_IMAGE:-axiomdam-web}:${AXIOMDAM_VERSION:-0.1.0}
+    image: ${AXIOMDAM_FRONTEND_IMAGE:-axiomdam-web}:${AXIOMDAM_VERSION:-0.2.0}
     pull_policy: missing
     restart: unless-stopped
     ports:

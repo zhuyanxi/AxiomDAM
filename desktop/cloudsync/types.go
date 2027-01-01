@@ -13,6 +13,7 @@ type Settings struct {
 	Enabled  bool   `json:"enabled"`
 	Bucket   string `json:"bucket"`
 	Region   string `json:"region"`
+	Endpoint string `json:"endpoint,omitempty"`
 	Prefix   string `json:"prefix"`
 	Profile  string `json:"profile"`
 	AutoSync bool   `json:"auto_sync"`

@@ -7,6 +7,8 @@ import (
 	"encoding/hex"
 	"errors"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -255,7 +257,7 @@ func TestCloudSyncPushPullAndConflictProtection(t *testing.T) {
 
 func TestSettingsNeverContainCredentialsAndValidateBucket(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "cloud-sync-settings.json")
-	settings := Settings{Enabled: true, Bucket: "axiomdam-library", Region: "us-west-2", Profile: "creative", Prefix: "private/dam", AutoSync: true}
+	settings := Settings{Enabled: true, Bucket: "axiomdam-library", Region: "us-west-2", Endpoint: "https://account-id.r2.cloudflarestorage.com", Profile: "creative", Prefix: "private/dam", AutoSync: true}
 	if err := SaveSettings(path, settings); err != nil {
 		t.Fatal(err)
 	}
@@ -274,6 +276,76 @@ func TestSettingsNeverContainCredentialsAndValidateBucket(t *testing.T) {
 	}
 	if _, err := (Settings{Enabled: true, Bucket: "Not A Bucket", Region: "us-west-2"}).Validate(); err == nil {
 		t.Fatal("invalid bucket name was accepted")
+	}
+}
+
+func TestSettingsValidateS3CompatibleEndpoints(t *testing.T) {
+	tests := []struct {
+		name     string
+		endpoint string
+		want     string
+		wantErr  bool
+	}{
+		{name: "R2", endpoint: "https://account-id.r2.cloudflarestorage.com/", want: "https://account-id.r2.cloudflarestorage.com"},
+		{name: "B2", endpoint: "https://s3.us-west-004.backblazeb2.com", want: "https://s3.us-west-004.backblazeb2.com"},
+		{name: "local MinIO", endpoint: "http://localhost:9000/", want: "http://localhost:9000"},
+		{name: "remote HTTP", endpoint: "http://minio.example.com:9000", wantErr: true},
+		{name: "embedded credentials", endpoint: "https://user:secret@example.com", wantErr: true},
+		{name: "endpoint path", endpoint: "https://example.com/s3", wantErr: true},
+		{name: "endpoint query", endpoint: "https://example.com?token=secret", wantErr: true},
+		{name: "unsupported scheme", endpoint: "ftp://example.com", wantErr: true},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			settings := Settings{Enabled: true, Bucket: "creative-assets-test", Region: "us-east-1", Endpoint: test.endpoint}
+			got, err := settings.Validate()
+			if test.wantErr {
+				if err == nil {
+					t.Fatalf("endpoint %q was accepted", test.endpoint)
+				}
+				return
+			}
+			if err != nil || got.Endpoint != test.want {
+				t.Fatalf("endpoint normalized to %q, err=%v; want %q", got.Endpoint, err, test.want)
+			}
+		})
+	}
+}
+
+func TestSyncScopeIncludesS3Endpoint(t *testing.T) {
+	aws := Settings{Bucket: "assets", Region: "auto", Prefix: "axiomdam"}
+	legacyValue := strings.Join([]string{aws.Bucket, aws.Region, aws.Prefix}, "\n")
+	legacyDigest := sha256.Sum256([]byte(legacyValue))
+	if aws.Scope() != hex.EncodeToString(legacyDigest[:]) {
+		t.Fatal("default AWS S3 settings no longer match their existing sync-state scope")
+	}
+	r2 := aws
+	r2.Endpoint = "https://account-id.r2.cloudflarestorage.com"
+	if aws.Scope() == r2.Scope() {
+		t.Fatal("changing the S3 endpoint must select a separate local sync state")
+	}
+}
+
+func TestS3CompatibleEndpointUsesPathStyleRequests(t *testing.T) {
+	var requestPath string
+	server := httptest.NewServer(http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
+		requestPath = request.URL.Path
+		response.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+	t.Setenv("AWS_ACCESS_KEY_ID", "test-access-key")
+	t.Setenv("AWS_SECRET_ACCESS_KEY", "test-secret-key")
+	t.Setenv("AWS_EC2_METADATA_DISABLED", "true")
+
+	store, err := NewS3ObjectStoreWithEndpoint(t.Context(), "us-east-1", "", server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.HeadBucket(t.Context(), "creative-assets-test"); err != nil {
+		t.Fatalf("custom endpoint request failed: %v", err)
+	}
+	if requestPath != "/creative-assets-test" {
+		t.Fatalf("request path %q, want path-style bucket path", requestPath)
 	}
 }
 

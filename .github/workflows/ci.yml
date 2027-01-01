@@ -35,7 +35,7 @@ jobs:
       AXIOMDAM_DATA_DIR: ./data
       AXIOMDAM_PORT: 8188
       POSTGRES_PORT: 54328
-      AXIOMDAM_VERSION: 0.1.0
+      AXIOMDAM_VERSION: 0.2.0
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-go@v6

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 
+	"github.com/aws/aws-sdk-go-v2/aws"
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 )
@@ -21,6 +22,10 @@ type S3ObjectStore struct {
 }
 
 func NewS3ObjectStore(ctx context.Context, region, profile string) (*S3ObjectStore, error) {
+	return NewS3ObjectStoreWithEndpoint(ctx, region, profile, "")
+}
+
+func NewS3ObjectStoreWithEndpoint(ctx context.Context, region, profile, endpoint string) (*S3ObjectStore, error) {
 	options := []func(*awsconfig.LoadOptions) error{awsconfig.WithRegion(region)}
 	if profile != "" {
 		options = append(options, awsconfig.WithSharedConfigProfile(profile))
@@ -29,7 +34,14 @@ func NewS3ObjectStore(ctx context.Context, region, profile string) (*S3ObjectSto
 	if err != nil {
 		return nil, err
 	}
-	return &S3ObjectStore{client: s3.NewFromConfig(configuration)}, nil
+	clientOptions := []func(*s3.Options){}
+	if endpoint != "" {
+		clientOptions = append(clientOptions, func(options *s3.Options) {
+			options.BaseEndpoint = aws.String(endpoint)
+			options.UsePathStyle = true
+		})
+	}
+	return &S3ObjectStore{client: s3.NewFromConfig(configuration, clientOptions...)}, nil
 }
 
 func NewS3ObjectStoreWithClient(client s3API) *S3ObjectStore {

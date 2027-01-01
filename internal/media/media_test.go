@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"hash/crc32"
 	"image"
 	"image/color"
@@ -38,6 +39,54 @@ func TestRasterThumbnail(t *testing.T) {
 	cancel()
 	if _, _, err := Prepare(ctx, path, "image.png"); !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancellation ignored: %v", err)
+	}
+}
+
+func TestPDFThumbnail(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "document.pdf")
+	if err := os.WriteFile(path, samplePDF(), 0600); err != nil {
+		t.Fatal(err)
+	}
+	info, thumbnail, err := Prepare(t.Context(), path, "document.pdf")
+	if err != nil || info.MIMEType != "application/pdf" || info.Kind != "document" {
+		t.Fatalf("invalid PDF metadata: %+v %v", info, err)
+	}
+	if info.Width != 0 || info.Height != 0 {
+		t.Fatalf("PDF metadata reported thumbnail dimensions as source dimensions: %+v", info)
+	}
+	dimensions, format, err := image.DecodeConfig(bytes.NewReader(thumbnail))
+	if err != nil || format != "jpeg" || dimensions.Width != 960 || dimensions.Height != 480 {
+		t.Fatalf("invalid PDF thumbnail: %+v %s %v", dimensions, format, err)
+	}
+	if InlineSafe(info.MIMEType) {
+		t.Fatal("PDF was marked inline safe")
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, _, err := Prepare(ctx, path, "document.pdf"); !errors.Is(err, context.Canceled) {
+		t.Fatalf("PDF preview ignored cancellation: %v", err)
+	}
+}
+
+func TestSVGThumbnail(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "vector.svg")
+	content := []byte(`<svg xmlns="http://www.w3.org/2000/svg" width="100" height="50" viewBox="0 0 100 50"><rect width="100" height="50" fill="#d33"/></svg>`)
+	if err := os.WriteFile(path, content, 0600); err != nil {
+		t.Fatal(err)
+	}
+	info, thumbnail, err := Prepare(t.Context(), path, "vector.svg")
+	if err != nil || info.MIMEType != "image/svg+xml" || info.Kind != "image" {
+		t.Fatalf("invalid SVG metadata: %+v %v", info, err)
+	}
+	if info.Width != 0 || info.Height != 0 {
+		t.Fatalf("SVG metadata reported thumbnail dimensions as source dimensions: %+v", info)
+	}
+	dimensions, format, err := image.DecodeConfig(bytes.NewReader(thumbnail))
+	if err != nil || format != "jpeg" || dimensions.Width != 960 || dimensions.Height != 480 {
+		t.Fatalf("invalid SVG thumbnail: %+v %s %v", dimensions, format, err)
+	}
+	if InlineSafe(info.MIMEType) {
+		t.Fatal("SVG was marked inline safe")
 	}
 }
 
@@ -80,4 +129,27 @@ func TestOversizedImageHeaderSkipsDecoding(t *testing.T) {
 	if err != nil || info.Width != 30000 || info.Height != 30000 || len(thumbnail) != 0 {
 		t.Fatalf("oversized image was not safely retained without a preview: %+v %v", info, err)
 	}
+}
+
+func samplePDF() []byte {
+	var content bytes.Buffer
+	content.WriteString("%PDF-1.4\n")
+	offsets := []int{0}
+	writeObject := func(object string) {
+		objectNumber := len(offsets)
+		offsets = append(offsets, content.Len())
+		fmt.Fprintf(&content, "%d 0 obj\n%s\nendobj\n", objectNumber, object)
+	}
+	writeObject("<< /Type /Catalog /Pages 2 0 R >>")
+	writeObject("<< /Type /Pages /Kids [3 0 R] /Count 1 >>")
+	writeObject("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /Resources << >> /Contents 4 0 R >>")
+	stream := "1 0 0 rg\n0 0 200 100 re\nf\n"
+	writeObject(fmt.Sprintf("<< /Length %d >>\nstream\n%sendstream", len(stream), stream))
+	xrefOffset := content.Len()
+	fmt.Fprintf(&content, "xref\n0 %d\n0000000000 65535 f \n", len(offsets))
+	for _, offset := range offsets[1:] {
+		fmt.Fprintf(&content, "%010d 00000 n \n", offset)
+	}
+	fmt.Fprintf(&content, "trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n", len(offsets), xrefOffset)
+	return content.Bytes()
 }

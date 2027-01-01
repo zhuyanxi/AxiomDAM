@@ -8,6 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -25,6 +27,7 @@ func DefaultSettings() Settings {
 func (settings Settings) Validate() (Settings, error) {
 	settings.Bucket = strings.TrimSpace(settings.Bucket)
 	settings.Region = strings.TrimSpace(settings.Region)
+	settings.Endpoint = strings.TrimSpace(settings.Endpoint)
 	settings.Profile = strings.TrimSpace(settings.Profile)
 	settings.Prefix = strings.Trim(strings.TrimSpace(settings.Prefix), "/")
 	if settings.Prefix == "" {
@@ -33,11 +36,18 @@ func (settings Settings) Validate() (Settings, error) {
 	if !settings.Enabled {
 		return settings, nil
 	}
+	if settings.Endpoint != "" {
+		endpoint, err := normalizeEndpoint(settings.Endpoint)
+		if err != nil {
+			return Settings{}, err
+		}
+		settings.Endpoint = endpoint
+	}
 	if !bucketNamePattern.MatchString(settings.Bucket) || strings.Contains(settings.Bucket, "..") || strings.Contains(settings.Bucket, ".-") || strings.Contains(settings.Bucket, "-.") {
 		return Settings{}, errors.New("enter a valid AWS S3 bucket name")
 	}
 	if settings.Region == "" || len(settings.Region) > 64 {
-		return Settings{}, errors.New("AWS region is required")
+		return Settings{}, errors.New("S3 signing region is required")
 	}
 	if len(settings.Profile) > 128 {
 		return Settings{}, errors.New("AWS profile name is too long")
@@ -53,8 +63,34 @@ func (settings Settings) Validate() (Settings, error) {
 	return settings, nil
 }
 
+func normalizeEndpoint(endpoint string) (string, error) {
+	parsed, err := url.Parse(endpoint)
+	if err != nil || parsed.Host == "" || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" || (parsed.Path != "" && parsed.Path != "/") {
+		return "", errors.New("enter an S3 endpoint URL without credentials, path, query, or fragment")
+	}
+	parsed.Scheme = strings.ToLower(parsed.Scheme)
+	if parsed.Scheme != "https" && parsed.Scheme != "http" {
+		return "", errors.New("S3 endpoint must use HTTPS")
+	}
+	if parsed.Scheme == "http" {
+		host := strings.TrimSuffix(strings.ToLower(parsed.Hostname()), ".")
+		ip := net.ParseIP(host)
+		if host != "localhost" && (ip == nil || !ip.IsLoopback()) {
+			return "", errors.New("HTTP S3 endpoints are allowed only on localhost; use HTTPS for remote endpoints")
+		}
+	}
+	parsed.Path = ""
+	parsed.RawPath = ""
+	return strings.TrimRight(parsed.String(), "/"), nil
+}
+
 func (settings Settings) Scope() string {
-	value := strings.Join([]string{settings.Bucket, settings.Region, settings.Prefix}, "\n")
+	values := []string{settings.Bucket, settings.Region}
+	if settings.Endpoint != "" {
+		values = append(values, settings.Endpoint)
+	}
+	values = append(values, settings.Prefix)
+	value := strings.Join(values, "\n")
 	digest := sha256.Sum256([]byte(value))
 	return hex.EncodeToString(digest[:])
 }

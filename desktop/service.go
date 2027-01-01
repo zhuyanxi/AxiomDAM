@@ -16,7 +16,7 @@ import (
 	"github.com/axiomdam/axiomdam/internal/blobstore"
 )
 
-const desktopVersion = "0.1.0"
+const desktopVersion = "0.2.0"
 
 // desktopUUIDPattern validates the identifiers native_bridge.go receives from
 // the native UI before they reach the catalog or the file system.

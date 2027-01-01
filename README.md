@@ -11,7 +11,7 @@ A self-hosted creative asset library. Your originals stay in an official Perkeep
 - Responsive grid/list views, favorites, collections, tags, custom fields, and bulk actions.
 - Search across titles, filenames, descriptions, and tags; type, tag, collection, and date filters.
 - Exact custom-field filtering with aggregated, bounded facets.
-- EXIF-oriented JPEG/PNG/GIF/WebP thumbnails. Video and audio playback for browser-supported formats.
+- EXIF-oriented JPEG/PNG/GIF/WebP thumbnails plus bounded first-page PDF and SVG-subset thumbnails. Video and audio playback for browser-supported formats.
 - Immutable version history, original downloads with HTTP Range, and version restoration.
 - Directed `derived_from` and `used_in` asset relationships with incoming/outgoing navigation and provenance cycle protection.
 - Expiring, revocable share links pinned to a specific version and title.
@@ -19,7 +19,7 @@ A self-hosted creative asset library. Your originals stay in an official Perkeep
 - Filesystem capacity warnings and offline, dry-run-first garbage collection with explicit trash retention.
 - Private owner login, HttpOnly sessions, CSRF protection, bounded uploads, rate limits, and metadata export.
 
-This is a **single-owner, single-instance** product. It does not implement collaboration, arbitrary filesystem watching, AI analysis, cloud importers, Adobe plugins, S3 storage, or graph databases. Perkeep's official storage libraries are embedded; a separate Perkeep daemon is not required. Postgres is the authoritative search index. Unsupported formats are preserved as downloadable originals, not converted into misleading previews.
+The Server/Web product is a **single-owner, single-instance** service. It does not implement collaboration, background filesystem watching, AI analysis, cloud importers, Adobe plugins, S3 storage, or graph databases. Desktop has its own local-first catalog, watched-folder Workspaces, and optional S3-compatible sync; it does not connect to or sync with the Server catalog. Perkeep's official storage libraries are embedded; a separate Perkeep daemon is not required. Postgres is the Server's authoritative search index. Unsupported formats are preserved as downloadable originals, not converted into misleading previews.
 
 ## Quick Start
 
@@ -31,15 +31,15 @@ make init
 docker compose up -d --wait
 ```
 
-`make init` creates the private `.env` after building the images, running the initializer as your current host user so the file remains yours. To build only, run `make docker-images VERSION=0.1.0`.
+`make init` creates the private `.env` after building the images, running the initializer as your current host user so the file remains yours. To build only, run `make docker-images VERSION=0.2.0`.
 
 ### Run the Published Server Images
 
-Download and extract the matching `axiomdam_0.1.0_<os>_<arch>.tar.gz` from [GitHub Releases](https://github.com/zhuyanxi/AxiomDAM/releases). In the extracted directory, generate private credentials and start the published containers without building locally:
+Download and extract the matching `axiomdam_0.2.0_<os>_<arch>.tar.gz` from [GitHub Releases](https://github.com/zhuyanxi/AxiomDAM/releases). In the extracted directory, generate private credentials and start the published containers without building locally:
 
 ```sh
 ./axiomdam init
-AXIOMDAM_VERSION=v0.1.0 \
+AXIOMDAM_VERSION=v0.2.0 \
 AXIOMDAM_BACKEND_IMAGE=ghcr.io/zhuyanxi/axiomdam-api \
 AXIOMDAM_FRONTEND_IMAGE=ghcr.io/zhuyanxi/axiomdam-web \
 docker compose up -d --wait
@@ -49,7 +49,7 @@ Compose pulls the images automatically when they are not present locally. Anonym
 
 ## Desktop GUI
 
-The MyGo v1.0.0-beta.6 desktop app uses MyGo's **native UI mode**: MyGo draws the window from Go, with no webview and no frontend build. It stores its SQLite catalog and Perkeep blobs on this computer and does not use the HTTP API service or PostgreSQL. Local folders can be bound as **workspaces**, where a watcher imports new files and turns edits into new asset versions automatically. Optional AWS S3 sync lets multiple desktop installations share a catalog and content-addressed blobs; it uses the standard AWS credential chain and detects concurrent-edit conflicts. Build/run steps and S3 permissions are in [desktop/README.md](desktop/README.md). Desktop share links are a Web-deployment feature; use the server deployment for links accessible on other devices.
+The MyGo v1.0.0-beta.6 desktop app uses MyGo's **native UI mode**: MyGo draws the window from Go, with no webview and no frontend build. It stores its SQLite catalog and Perkeep blobs on this computer and does not use the HTTP API service or PostgreSQL. Local folders can be bound as **Workspaces**, where a watcher imports new files and turns edits into new asset versions automatically. Optional S3-compatible sync supports AWS S3, R2, B2, and MinIO endpoints, uses the standard AWS credential chain, and detects concurrent-edit conflicts. The desktop library also generates bounded PDF first-page and SVG-subset thumbnails. Build/run steps, endpoint configuration, and S3 permissions are in [desktop/README.md](desktop/README.md). Desktop share links are a Web-deployment feature; use the server deployment for links accessible on other devices.
 
 ## Screenshots
 
@@ -126,7 +126,7 @@ The optional restore drill requires the local Compose installation and briefly s
 | `AXIOMDAM_STORAGE_WARN_PERCENT` | `85`; usage warning threshold, configurable from 50 to 99. |
 | `AXIOMDAM_PORT` | Compose host port, `8080`. Bound to loopback only. |
 | `POSTGRES_PORT` | Compose local Postgres port, `54328`. Bound to loopback only. |
-| `AXIOMDAM_VERSION` | Compose image tag, `0.1.0`. |
+| `AXIOMDAM_VERSION` | Compose image tag, `0.2.0`. |
 | `AXIOMDAM_BACKEND_IMAGE` | Backend image name, `axiomdam-api`. |
 | `AXIOMDAM_FRONTEND_IMAGE` | Frontend image name, `axiomdam-web`. |
 | `AXIOMDAM_TRUST_PROXY_HEADERS` | `false`; Compose enables it only for its private Nginx-to-API hop. |
